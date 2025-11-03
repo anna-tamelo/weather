@@ -1,4 +1,3 @@
-import os
 import asyncio
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
