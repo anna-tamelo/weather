@@ -1,5 +1,7 @@
-from pydantic import BaseModel
 from typing import List
+
+from pydantic import BaseModel
+
 
 class DailyForecast(BaseModel):
     date: str
@@ -7,9 +9,11 @@ class DailyForecast(BaseModel):
     temp_max: float
     precipitation_sum: float
 
+
 class SourceForecast(BaseModel):
     source: str
     daily: List[DailyForecast]
+
 
 class EnsembleForecast(BaseModel):
     lat: float
@@ -17,3 +21,5 @@ class EnsembleForecast(BaseModel):
     days: int
     sources: List[SourceForecast]
     ensemble: List[DailyForecast]
+
+

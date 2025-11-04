@@ -15,7 +15,7 @@ The system consists of two main components:
 - **Frontend (Vite + React)**  
   Provides a user interface for displaying weather information retrieved from the backend.
 
-Both components can be built and run together using Docker.
+Both components can be run together using Docker Compose.
 
 ---
 
@@ -24,6 +24,7 @@ Both components can be built and run together using Docker.
 ```
 zprp-z25-pogoda/
 ├── backend/
+│   ├── Dockerfile         # Backend container
 │   ├── app/
 │   │   ├── main.py        # API entry point
 │   │   ├── fetchers.py    # Weather data retrieval logic
@@ -31,8 +32,11 @@ zprp-z25-pogoda/
 │   └── requirements.txt   # Python dependencies
 │
 ├── frontend/              # React (Vite) frontend
+│   ├── Dockerfile         # Frontend container (Vite dev server)
+│   ├── package.json
+│   └── src/
 │
-├── Dockerfile             # Container configuration
+├── docker-compose.yml     # Runs backend + frontend together
 ├── .gitignore
 └── README.md
 ```
@@ -49,13 +53,13 @@ cd backend
 python -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
 pip install -r requirements.txt
-python -m app.main.py
+python -m main  # Starts uvicorn via __main__ for local dev
 ```
 
 #### Frontend
 ```bash
 cd frontend
-npm install
+npm install # if there are vulnerabilities - just ignore, they dont affect on code for local development
 npm run dev
 ```
 
@@ -63,12 +67,20 @@ Frontend should now be available at `http://localhost:5173`, backend at `http://
 
 ---
 
-### 2. Docker Setup
-To run the entire project in a container:
+### 2. Docker Compose (run backend and frontend together)
 ```bash
-docker build -t zprp-pogoda .
-docker run -p 8000:8000 zprp-pogoda
+docker compose up --build
 ```
+
+Services:
+- Backend: http://localhost:8000
+- Frontend: http://localhost:5173
+
+---
+
+### Why run separately vs in Docker
+- **Run separately (local dev)**: fastest hot reload for both apps; uses your local Python/Node toolchains. Frontend calls backend over HTTP (`http://localhost:8000`) with CORS enabled, so services are naturally decoupled.
+- **Run with Docker Compose**: one command to start both; no local installs; consistent environment across machines; mirrors containerized deployment for onboarding/CI/integration.
 
 ---
 
