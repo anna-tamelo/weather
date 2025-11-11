@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { API_BASE_URL } from "./config";
+
 
 /**
  * Weather Ensemble Frontend
@@ -24,7 +26,7 @@ export default function App() {
 
     try {
       const res = await fetch(
-        `http://localhost:8000/forecast?lat=${lat}&lon=${lon}&days=${days}`
+        `${API_BASE_URL}/forecast?lat=${lat}&lon=${lon}&days=${days}`
       );
 
       if (!res.ok) {

@@ -37,5 +37,3 @@ async def build_ensemble(sources: List[SourceForecast], days: int) -> List[Daily
         )
 
     return ensemble
-
-

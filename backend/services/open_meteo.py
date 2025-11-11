@@ -1,15 +1,16 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import httpx
+from config import settings
 
 from schemas.weather import DailyForecast, SourceForecast
 
 
 async def fetch_open_meteo(lat: float, lon: float, days: int = 3) -> SourceForecast:
     try:
-        start_date = datetime.utcnow().date().isoformat()
-        end_date = (datetime.utcnow() + timedelta(days=days - 1)).date().isoformat()
-        url = "https://api.open-meteo.com/v1/forecast"
+        start_date = datetime.now(timezone.utc).date().isoformat()
+        end_date = (datetime.now(timezone.utc) + timedelta(days=days - 1)).date().isoformat()
+        url = settings.OPENMETEO_FORECAST_URL
         params = {
             "latitude": lat,
             "longitude": lon,
@@ -43,5 +44,3 @@ async def fetch_open_meteo(lat: float, lon: float, days: int = 3) -> SourceForec
     except Exception as exc:  # noqa: BLE001
         print("Open-Meteo fetch failed:", exc)
         return SourceForecast(source="openmeteo", daily=[])
-
-

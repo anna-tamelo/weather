@@ -1,6 +1,7 @@
 import os
 
 import httpx
+from config import settings
 
 from schemas.weather import DailyForecast, SourceForecast
 
@@ -12,7 +13,7 @@ async def fetch_weatherapi(lat: float, lon: float, days: int = 3) -> SourceForec
             print("WeatherAPI key not found in environment variables.")
             return SourceForecast(source="weatherapi", daily=[])
 
-        url = "https://api.weatherapi.com/v1/forecast.json"
+        url = settings.WEATHERAPI_FORECAST_URL
         params = {
             "key": api_key,
             "q": f"{lat},{lon}",
@@ -48,5 +49,3 @@ async def fetch_weatherapi(lat: float, lon: float, days: int = 3) -> SourceForec
     except Exception as exc:
         print("WeatherAPI fetch failed:", exc)
         return SourceForecast(source="weatherapi", daily=[])
-
-

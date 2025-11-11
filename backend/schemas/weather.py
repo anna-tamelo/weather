@@ -21,5 +21,3 @@ class EnsembleForecast(BaseModel):
     days: int
     sources: List[SourceForecast]
     ensemble: List[DailyForecast]
-
-
