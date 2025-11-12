@@ -4,8 +4,9 @@ from fastapi import APIRouter, HTTPException, Query
 
 from schemas.weather import EnsembleForecast
 from services.ensemble import build_ensemble
-from services.open_meteo import fetch_open_meteo
+from services.open_meteo import fetch_open_meteo, fetch_open_meteo_history
 from services.weatherapi import fetch_weatherapi
+from services.supabase import save_forecast, get_forecast_history
 
 
 router = APIRouter()
@@ -23,10 +24,34 @@ async def forecast(lat: float = Query(...), lon: float = Query(...), days: int =
 
     ensemble = await build_ensemble(results, days)
 
-    return EnsembleForecast(
+    result = EnsembleForecast(
         lat=lat,
         lon=lon,
         days=len(ensemble),
         sources=results,
         ensemble=ensemble,
     )
+    await save_forecast(lat, lon, days, result)
+    return result
+
+@router.get("/history", response_model=EnsembleForecast)
+async def history(lat: float = Query(...), lon: float = Query(...), start: str = Query(...), end: str = Query(...)):
+    try:
+        result = await fetch_open_meteo_history(lat, lon, start, end)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch upstream data: {exc}")
+
+    return EnsembleForecast(
+        lat=lat,
+        lon=lon,
+        days=len(result.daily),
+        sources=[result],
+        ensemble=result.daily
+    )
+
+@router.get("/forecast-history")
+async def forecast_history(lat: float, lon: float):
+    try:
+        return await get_forecast_history(lat, lon)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc))

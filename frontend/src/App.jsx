@@ -1,203 +1,463 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { API_BASE_URL } from "./config";
 
-
-/**
- * Weather Ensemble Frontend
- * --------------------------
- * Fetches weather forecasts from the backend (WeatherAPI + Open-Meteo)
- * and displays both source forecasts and the averaged ensemble.
- */
-
 export default function App() {
-  // === State variables ===
-  const [lat, setLat] = useState(52.2297);   // Default: Warsaw latitude
-  const [lon, setLon] = useState(21.0122);   // Default: Warsaw longitude
-  const [days, setDays] = useState(3);       // Forecast horizon (1–7 days)
-  const [data, setData] = useState(null);    // Response from backend
+  const [lat, setLat] = useState(52.2297);
+  const [lon, setLon] = useState(21.0122);
+  const [days, setDays] = useState(3);
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [forecast, setForecast] = useState(null);
+  const [forecastHistory, setForecastHistory] = useState([]);
+  const [viewMode, setViewMode] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState("");
+  const [expandedHistory, setExpandedHistory] = useState({});
 
-  // === Fetch forecast from backend ===
+  const CONTROL_WIDTH = 160;
+  const CONTROL_HEIGHT = 40;
+  const CONTROL_RADIUS = 8;
+  const CONTROL_FONT_SIZE = 14;
+
+  const styles = useMemo(() => ({
+    page: {
+      fontFamily: "Inter, system-ui, Segoe UI, Roboto, Arial, sans-serif",
+      minHeight: "100vh",
+      display: "flex",
+      alignItems: "flex-start",
+      justifyContent: "center",
+      background: "#f8fafc",
+      padding: "24px 12px",
+    },
+    container: { width: "100%", maxWidth: 960 },
+    card: {
+      background: "#fff",
+      border: "1px solid #e5e7eb",
+      borderRadius: 12,
+      boxShadow: "0 1px 2px rgba(0,0,0,.04)",
+      padding: 16,
+    },
+    header: { textAlign: "center", color: "#0f172a", margin: "0 0 16px" },
+    inputCol: {
+      ...this?.card,
+    },
+    group: {
+      display: "flex",
+      flexDirection: "column",
+      gap: 8,
+      marginBottom: 12,
+      alignItems: "center",
+    },
+    row: {
+      display: "flex",
+      gap: 12,
+      flexWrap: "wrap",
+      justifyContent: "center",
+      alignItems: "flex-end",
+    },
+    label: { fontSize: 14, color: "#334155" },
+    input: {
+    width: CONTROL_WIDTH,
+    height: CONTROL_HEIGHT,
+    boxSizing: "border-box",
+    padding: "0 10px",
+    border: "1px solid #cbd5e1",
+    borderRadius: CONTROL_RADIUS,
+    fontSize: CONTROL_FONT_SIZE,
+    background: "#fff",
+    lineHeight: `${CONTROL_HEIGHT - 2}px`,
+  },
+  button: (color = "#0ea5e9", disabled = false) => ({
+    width: CONTROL_WIDTH,
+    height: CONTROL_HEIGHT,
+    boxSizing: "border-box",
+    padding: "0 10px",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: CONTROL_RADIUS,
+    border: "1px solid transparent",
+    background: disabled ? "#94a3b8" : color,
+    color: "#fff",
+    cursor: disabled ? "not-allowed" : "pointer",
+    fontSize: CONTROL_FONT_SIZE,
+    fontWeight: 600,
+  }),
+    danger: {
+      background: "#fee2e2",
+      border: "1px solid #fecaca",
+      color: "#991b1b",
+      padding: 12,
+      borderRadius: 8,
+      marginTop: 12,
+      textAlign: "center",
+    },
+    sectionTitle: { margin: "14px 0 10px", fontSize: 18, color: "#0f172a", textAlign: "center" },
+    tableWrap: { overflowX: "auto" },
+    table: {
+      width: "100%",
+      borderCollapse: "separate",
+      borderSpacing: 0,
+      border: "1px solid #e5e7eb",
+      borderRadius: 8,
+      background: "#fff",
+    },
+    th: {
+      textAlign: "left",
+      background: "#f1f5f9",
+      color: "#0f172a",
+      padding: "10px 12px",
+      borderBottom: "1px solid #e5e7eb",
+      fontWeight: 700,
+      whiteSpace: "nowrap",
+    },
+    td: {
+      padding: "10px 12px",
+      borderBottom: "1px solid #f1f5f9",
+      color: "#0f172a",
+      whiteSpace: "nowrap",
+    },
+    muted: { color: "#64748b", textAlign: "center" },
+  }), []);
+
   async function fetchForecast() {
-    setLoading(true);
-    setError(null);
-    setData(null);
-
+    setLoading(true); setError(""); setViewMode(null); setForecast(null);
     try {
-      const res = await fetch(
-        `${API_BASE_URL}/forecast?lat=${lat}&lon=${lon}&days=${days}`
-      );
-
-      if (!res.ok) {
-        throw new Error(`Server returned ${res.status}`);
-      }
-
-      const json = await res.json();
-      setData(json);
-    } catch (err) {
-      setError(`Error fetching forecast: ${err.message}`);
-    } finally {
-      setLoading(false);
-    }
+      const url = `${API_BASE_URL}/forecast?lat=${lat}&lon=${lon}&days=${days}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setForecast(await res.json());
+      setViewMode("forecast");
+    } catch (e) { setError(`Error fetching forecast: ${e.message}`); }
+    finally { setLoading(false); }
   }
 
-  // === Render section ===
-  return (
-    <div
-      style={{
-        fontFamily: "Inter, sans-serif",
-        maxWidth: 900,
-        margin: "40px auto",
-        padding: "0 20px",
-      }}
-    >
-      <h1 style={{ textAlign: "center", color: "#0366d6" }}>
-        🌤️ Weather Ensemble Prototype
-      </h1>
+  async function fetchHistory() {
+    if (!start || !end) return;
+    setLoading(true); setError(""); setViewMode(null); setForecast(null);
+    try {
+      const url = `${API_BASE_URL}/history?lat=${lat}&lon=${lon}&start=${start}&end=${end}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setForecast(await res.json());
+      setViewMode("history");
+    } catch (e) { setError(`History fetch error: ${e.message}`); }
+    finally { setLoading(false); }
+  }
 
-      {/* ---- Input Form ---- */}
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: 12,
-          justifyContent: "center",
-          marginBottom: 20,
-        }}
-      >
-        <label>
-          Lat:{" "}
-          <input
-            value={lat}
-            onChange={(e) => setLat(e.target.value)}
-            style={{ width: 90 }}
-          />
-        </label>
+  async function loadForecastHistory() {
+    setLoading(true); setError(""); setViewMode(null);
+    try {
+      const res = await fetch(`${API_BASE_URL}/forecast-history?lat=${lat}&lon=${lon}`);
+      const rows = await res.json();
+      setForecastHistory(Array.isArray(rows) ? rows : []);
+      setExpandedHistory({});
+      setViewMode("forecastHistory");
+    } catch (e) { setError(`Failed to load forecast history: ${e.message}`); }
+    finally { setLoading(false); }
+  }
 
-        <label>
-          Lon:{" "}
-          <input
-            value={lon}
-            onChange={(e) => setLon(e.target.value)}
-            style={{ width: 90 }}
-          />
-        </label>
-
-        <label>
-          Days:{" "}
-          <input
-            type="number"
-            min={1}
-            max={7}
-            value={days}
-            onChange={(e) => setDays(e.target.value)}
-            style={{ width: 60 }}
-          />
-        </label>
-
-        <button
-          onClick={fetchForecast}
-          disabled={loading}
-          style={{
-            backgroundColor: "#0366d6",
-            color: "white",
-            padding: "6px 14px",
-            border: "none",
-            borderRadius: 6,
-            cursor: "pointer",
-          }}
-        >
-          {loading ? "Loading..." : "Get Forecast"}
-        </button>
-      </div>
-
-      {/* ---- Error message ---- */}
-      {error && (
-        <div style={{ color: "red", textAlign: "center", marginBottom: 20 }}>
-          {error}
-        </div>
-      )}
-
-      {/* ---- Data display ---- */}
-      {data && (
-        <div>
-          <h2 style={{ textAlign: "center" }}>
-            Ensemble Forecast ({data.lat.toFixed(2)}, {data.lon.toFixed(2)})
-          </h2>
-
-          {/* === Ensemble Table === */}
-          <table
-            border="1"
-            cellPadding="8"
-            style={{
-              width: "100%",
-              borderCollapse: "collapse",
-              marginTop: 12,
-              marginBottom: 30,
-            }}
-          >
-            <thead style={{ backgroundColor: "#f0f0f0" }}>
+  function HistorySection({ title, daily, styles, rowKeyPrefix }) {
+    if (!Array.isArray(daily) || daily.length === 0) return null;
+    return (
+      <div style={{ marginTop: 10 }}>
+        <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 6 }}>{title}</div>
+        <div style={styles.tableWrap}>
+          <table style={styles.table}>
+            <thead>
               <tr>
-                <th>Date</th>
-                <th>Avg Tmin (°C)</th>
-                <th>Avg Tmax (°C)</th>
-                <th>Avg Precip (mm)</th>
+                <th style={styles.th}>Date</th>
+                <th style={styles.th}>Avg Tmin</th>
+                <th style={styles.th}>Avg Tmax</th>
+                <th style={styles.th}>Avg Precip</th>
               </tr>
             </thead>
             <tbody>
-              {data.ensemble.map((day) => (
-                <tr key={day.date}>
-                  <td>{day.date}</td>
-                  <td>{day.temp_min.toFixed(1)}</td>
-                  <td>{day.temp_max.toFixed(1)}</td>
-                  <td>{day.precipitation_sum.toFixed(1)}</td>
+              {daily.map((d) => (
+                <tr key={`${rowKeyPrefix}-${d.date}`}>
+                  <td style={styles.td}>{d.date}</td>
+                  <td style={styles.td}>{Number(d.temp_min).toFixed(1)}</td>
+                  <td style={styles.td}>{Number(d.temp_max).toFixed(1)}</td>
+                  <td style={styles.td}>{Number(d.precipitation_sum).toFixed(1)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
+      </div>
+    );
+  }
 
-          {/* === Source Forecasts === */}
-          <h3 style={{ textAlign: "center" }}>Source Forecasts</h3>
+  return (
+    <div style={styles.page}>
+      <div style={styles.container}>
+        <h1 style={styles.header}>🌤️ Weather Ensemble</h1>
 
-          {data.sources.map((src) => (
-            <div key={src.source} style={{ marginBottom: 24 }}>
-              <h4 style={{ color: "#333" }}>{src.source}</h4>
+        <div style={styles.card}>
+          <div style={styles.group}>
+            <div className="row" style={styles.row}>
+              <div>
+                <div style={styles.label}>Latitude</div>
+                <input
+                  style={styles.input}
+                  inputMode="decimal"
+                  value={lat}
+                  onChange={(e) => setLat(parseFloat(e.target.value || "0"))}
+                />
+              </div>
+              <div>
+                <div style={styles.label}>Longitude</div>
+                <input
+                  style={styles.input}
+                  inputMode="decimal"
+                  value={lon}
+                  onChange={(e) => setLon(parseFloat(e.target.value || "0"))}
+                />
+              </div>
+            </div>
+          </div>
 
-              {src.daily.length > 0 ? (
-                <table
-                  border="1"
-                  cellPadding="8"
-                  style={{ width: "100%", borderCollapse: "collapse" }}
-                >
-                  <thead style={{ backgroundColor: "#fafafa" }}>
+          <div style={styles.group}>
+            <div className="row" style={styles.row}>
+              <div>
+                <div style={styles.label}>Days (1–7)</div>
+                <input
+                  style={{ ...styles.input, width: 110 }}
+                  type="number"
+                  min={1}
+                  max={7}
+                  value={days}
+                  onChange={(e) =>
+                    setDays(Math.min(7, Math.max(1, parseInt(e.target.value || "1", 10))))
+                  }
+                />
+              </div>
+              <button
+                style={styles.button("#0ea5e9", loading)}
+                onClick={fetchForecast}
+                disabled={loading}
+              >
+                {loading ? "Loading…" : "Get Forecast"}
+              </button>
+            </div>
+          </div>
+
+          <div style={styles.group}>
+            <div className="row" style={styles.row}>
+              <div>
+                <div style={styles.label}>Start date</div>
+                <input
+                  style={styles.input}
+                  type="date"
+                  value={start}
+                  onChange={(e) => setStart(e.target.value)}
+                />
+              </div>
+              <div>
+                <div style={styles.label}>End date</div>
+                <input
+                  style={styles.input}
+                  type="date"
+                  value={end}
+                  onChange={(e) => setEnd(e.target.value)}
+                />
+              </div>
+              <button
+                style={styles.button("#10b981", loading || !start || !end)}
+                onClick={fetchHistory}
+                disabled={loading || !start || !end}
+              >
+                {loading ? "Loading…" : "Get History"}
+              </button>
+            </div>
+          </div>
+
+          <div style={{ ...styles.group, marginBottom: 0 }}>
+            <button style={styles.button("#0ea5e9", loading)} onClick={loadForecastHistory} disabled={loading}>
+              {loading ? "Loading…" : "View Forecast History"}
+            </button>
+          </div>
+
+          {error && <div style={styles.danger}>{error}</div>}
+        </div>
+
+
+        {viewMode && (viewMode === "forecast" || viewMode === "history") && forecast && (
+          <div style={{ marginTop: 16 }}>
+            <div style={styles.card}>
+              <h3 style={styles.sectionTitle}>
+                {viewMode === "forecast" ? "Ensemble (Forecast)" : "Ensemble (History)"} • (
+                {forecast.lat.toFixed(2)}, {forecast.lon.toFixed(2)})
+              </h3>
+              <div style={styles.tableWrap}>
+                <table style={styles.table}>
+                  <thead>
                     <tr>
-                      <th>Date</th>
-                      <th>Tmin</th>
-                      <th>Tmax</th>
-                      <th>Precip</th>
+                      <th style={styles.th}>Date</th>
+                      <th style={styles.th}>Avg Tmin (°C)</th>
+                      <th style={styles.th}>Avg Tmax (°C)</th>
+                      <th style={styles.th}>Avg Precip (mm)</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {src.daily.map((d) => (
+                    {forecast.ensemble.map((d) => (
                       <tr key={d.date}>
-                        <td>{d.date}</td>
-                        <td>{d.temp_min.toFixed(1)}</td>
-                        <td>{d.temp_max.toFixed(1)}</td>
-                        <td>{d.precipitation_sum.toFixed(1)}</td>
+                        <td style={styles.td}>{d.date}</td>
+                        <td style={styles.td}>{d.temp_min?.toFixed(1)}</td>
+                        <td style={styles.td}>{d.temp_max?.toFixed(1)}</td>
+                        <td style={styles.td}>{d.precipitation_sum?.toFixed(1)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+              </div>
+            </div>
+
+            <div style={{ height: 12 }} />
+
+            <div style={styles.card}>
+              <h3 style={styles.sectionTitle}>Sources</h3>
+              {forecast.sources.map((src) => (
+                <div key={src.source} style={{ marginBottom: 12 }}>
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}>{src.source}</div>
+                  {src.daily.length ? (
+                    <div style={styles.tableWrap}>
+                      <table style={styles.table}>
+                        <thead>
+                          <tr>
+                            <th style={styles.th}>Date</th>
+                            <th style={styles.th}>Tmin</th>
+                            <th style={styles.th}>Tmax</th>
+                            <th style={styles.th}>Precip</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {src.daily.map((d) => (
+                            <tr key={d.date}>
+                              <td style={styles.td}>{d.date}</td>
+                              <td style={styles.td}>{d.temp_min?.toFixed(1)}</td>
+                              <td style={styles.td}>{d.temp_max?.toFixed(1)}</td>
+                              <td style={styles.td}>{d.precipitation_sum?.toFixed(1)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div style={styles.muted}>No data for this source.</div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {viewMode === "forecastHistory" && (
+          <div style={{ marginTop: 16 }}>
+            <div style={styles.card}>
+              <h3 style={styles.sectionTitle}>Forecasts history</h3>
+              {forecastHistory.length === 0 ? (
+                <div style={styles.muted}>No history rows.</div>
               ) : (
-                <div style={{ color: "gray" }}>
-                  No data available for this source.
+                <div style={styles.tableWrap}>
+                  <table style={styles.table}>
+                    <thead>
+                      <tr>
+                        <th style={styles.th}>Timestamp</th>
+                        <th style={styles.th}>Days</th>
+                        <th style={styles.th}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {forecastHistory.map((r) => {
+                        const open = !!expandedHistory[r.id];
+                        const toggle = () =>
+                          setExpandedHistory((s) => ({ ...s, [r.id]: !open }));
+                        return (
+                          <React.Fragment key={r.id}>
+                            <tr>
+                              <td style={styles.td}>{new Date(r.timestamp).toLocaleString()}</td>
+                              <td style={styles.td}>{r.days}</td>
+                              <td style={styles.td}>
+                                <button
+                                  style={{
+                                    background: "#f1f5f9",
+                                    border: "1px solid #e2e8f0",
+                                    padding: "6px 10px",
+                                    borderRadius: 6,
+                                    cursor: "pointer",
+                                    fontSize: 13,
+                                  }}
+                                  onClick={toggle}
+                                >
+                                  {open ? "Hide details" : "Show details"}
+                                </button>
+                              </td>
+                            </tr>
+
+                            {open && (
+                              <tr>
+                                <td colSpan={3} style={{ padding: 0 }}>
+                                  <div style={{ padding: 12, background: "#fafafa" }}>
+                                    {(() => {
+                                      const saved = r.raw_response ?? r.forecast ?? {};
+                                      const ensemble = saved.ensemble;
+                                      const sources = Array.isArray(saved.sources) ? saved.sources : [];
+
+                                      return (
+                                        <div>
+                                          <HistorySection
+                                            title="Ensemble"
+                                            daily={ensemble}
+                                            styles={styles}
+                                            rowKeyPrefix={`${r.id}-ensemble`}
+                                          />
+
+                                          {sources.map((src, idx) => (
+                                            <HistorySection
+                                              key={`${r.id}-src-${idx}`}
+                                              title={src.source || `source_${idx + 1}`}
+                                              daily={src.daily}
+                                              styles={styles}
+                                              rowKeyPrefix={`${r.id}-${src.source || idx}`}
+                                            />
+                                          ))}
+
+                                          {!ensemble && sources.length === 0 && (
+                                            <pre
+                                              style={{
+                                                marginTop: 10,
+                                                padding: 12,
+                                                background: "#fff",
+                                                border: "1px solid #e5e7eb",
+                                                borderRadius: 8,
+                                                fontFamily:
+                                                  "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                                                fontSize: 13,
+                                                overflowX: "auto",
+                                              }}
+                                            >
+                                              {JSON.stringify(saved, null, 2)}
+                                            </pre>
+                                          )}
+                                        </div>
+                                      );
+                                    })()}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </div>
-          ))}
-        </div>
-      )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

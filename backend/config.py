@@ -7,7 +7,7 @@ load_dotenv()
 class Settings(BaseSettings):
     WEATHERAPI_FORECAST_URL: str = "https://api.weatherapi.com/v1/forecast.json"
     OPENMETEO_FORECAST_URL: str = "https://api.open-meteo.com/v1/forecast"
-    # OPENMETEO_HISTORY_URL: str = "https://archive-api.open-meteo.com/v1/archive"
+    OPENMETEO_HISTORY_URL: str = "https://archive-api.open-meteo.com/v1/archive"
 
     class Config:
         env_file = ".env"
