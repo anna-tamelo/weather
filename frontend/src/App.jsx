@@ -157,6 +157,37 @@ export default function App() {
     finally { setLoading(false); }
   }
 
+  function HistorySection({ title, daily, styles, rowKeyPrefix }) {
+    if (!Array.isArray(daily) || daily.length === 0) return null;
+    return (
+      <div style={{ marginTop: 10 }}>
+        <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 6 }}>{title}</div>
+        <div style={styles.tableWrap}>
+          <table style={styles.table}>
+            <thead>
+              <tr>
+                <th style={styles.th}>Date</th>
+                <th style={styles.th}>Avg Tmin</th>
+                <th style={styles.th}>Avg Tmax</th>
+                <th style={styles.th}>Avg Precip</th>
+              </tr>
+            </thead>
+            <tbody>
+              {daily.map((d) => (
+                <tr key={`${rowKeyPrefix}-${d.date}`}>
+                  <td style={styles.td}>{d.date}</td>
+                  <td style={styles.td}>{Number(d.temp_min).toFixed(1)}</td>
+                  <td style={styles.td}>{Number(d.temp_max).toFixed(1)}</td>
+                  <td style={styles.td}>{Number(d.precipitation_sum).toFixed(1)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div style={styles.page}>
       <div style={styles.container}>
@@ -368,46 +399,50 @@ export default function App() {
                               <tr>
                                 <td colSpan={3} style={{ padding: 0 }}>
                                   <div style={{ padding: 12, background: "#fafafa" }}>
-                                    {r.raw_response?.ensemble?.length ? (
-                                      <div style={styles.tableWrap}>
-                                        <table style={styles.table}>
-                                          <thead>
-                                            <tr>
-                                              <th style={styles.th}>Date</th>
-                                              <th style={styles.th}>Avg Tmin</th>
-                                              <th style={styles.th}>Avg Tmax</th>
-                                              <th style={styles.th}>Avg Precip</th>
-                                            </tr>
-                                          </thead>
-                                          <tbody>
-                                            {r.raw_response.ensemble.map((d) => (
-                                              <tr key={`${r.id}-${d.date}`}>
-                                                <td style={styles.td}>{d.date}</td>
-                                                <td style={styles.td}>{Number(d.temp_min).toFixed(1)}</td>
-                                                <td style={styles.td}>{Number(d.temp_max).toFixed(1)}</td>
-                                                <td style={styles.td}>{Number(d.precipitation_sum).toFixed(1)}</td>
-                                              </tr>
-                                            ))}
-                                          </tbody>
-                                        </table>
-                                      </div>
-                                    ) : (
-                                      <pre
-                                        style={{
-                                          margin: 0,
-                                          padding: 12,
-                                          background: "#fff",
-                                          border: "1px solid #e5e7eb",
-                                          borderRadius: 8,
-                                          fontFamily:
-                                            "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-                                          fontSize: 13,
-                                          overflowX: "auto",
-                                        }}
-                                      >
-                                        {JSON.stringify(r.raw_response ?? r.forecast ?? {}, null, 2)}
-                                      </pre>
-                                    )}
+                                    {(() => {
+                                      const saved = r.raw_response ?? r.forecast ?? {};
+                                      const ensemble = saved.ensemble;
+                                      const sources = Array.isArray(saved.sources) ? saved.sources : [];
+
+                                      return (
+                                        <div>
+                                          <HistorySection
+                                            title="Ensemble"
+                                            daily={ensemble}
+                                            styles={styles}
+                                            rowKeyPrefix={`${r.id}-ensemble`}
+                                          />
+
+                                          {sources.map((src, idx) => (
+                                            <HistorySection
+                                              key={`${r.id}-src-${idx}`}
+                                              title={src.source || `source_${idx + 1}`}
+                                              daily={src.daily}
+                                              styles={styles}
+                                              rowKeyPrefix={`${r.id}-${src.source || idx}`}
+                                            />
+                                          ))}
+
+                                          {!ensemble && sources.length === 0 && (
+                                            <pre
+                                              style={{
+                                                marginTop: 10,
+                                                padding: 12,
+                                                background: "#fff",
+                                                border: "1px solid #e5e7eb",
+                                                borderRadius: 8,
+                                                fontFamily:
+                                                  "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                                                fontSize: 13,
+                                                overflowX: "auto",
+                                              }}
+                                            >
+                                              {JSON.stringify(saved, null, 2)}
+                                            </pre>
+                                          )}
+                                        </div>
+                                      );
+                                    })()}
                                   </div>
                                 </td>
                               </tr>
