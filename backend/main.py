@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from config import settings  # noqa: F401
 from routers.weather import router as weather_router
+from services.scheduler import start_scheduler, stop_scheduler
 
 
 app = FastAPI(title="Weather Ensemble Prototype")
@@ -15,6 +16,16 @@ app.add_middleware(
 )
 
 app.include_router(weather_router)
+
+
+@app.on_event("startup")
+async def _startup():
+    await start_scheduler()
+
+
+@app.on_event("shutdown")
+async def _shutdown():
+    await stop_scheduler()
 
 
 if __name__ == "__main__":

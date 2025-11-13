@@ -9,6 +9,7 @@ export default function App() {
   const [end, setEnd] = useState("");
   const [forecast, setForecast] = useState(null);
   const [forecastHistory, setForecastHistory] = useState([]);
+  const [comparison, setComparison] = useState(null);
   const [viewMode, setViewMode] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -121,7 +122,7 @@ export default function App() {
   }), []);
 
   async function fetchForecast() {
-    setLoading(true); setError(""); setViewMode(null); setForecast(null);
+    setLoading(true); setError(""); setViewMode(null); setForecast(null); setComparison(null);
     try {
       const url = `${API_BASE_URL}/forecast?lat=${lat}&lon=${lon}&days=${days}`;
       const res = await fetch(url);
@@ -134,7 +135,7 @@ export default function App() {
 
   async function fetchHistory() {
     if (!start || !end) return;
-    setLoading(true); setError(""); setViewMode(null); setForecast(null);
+    setLoading(true); setError(""); setViewMode(null); setForecast(null); setComparison(null);
     try {
       const url = `${API_BASE_URL}/history?lat=${lat}&lon=${lon}&start=${start}&end=${end}`;
       const res = await fetch(url);
@@ -146,7 +147,7 @@ export default function App() {
   }
 
   async function loadForecastHistory() {
-    setLoading(true); setError(""); setViewMode(null);
+    setLoading(true); setError(""); setViewMode(null); setComparison(null);
     try {
       const res = await fetch(`${API_BASE_URL}/forecast-history?lat=${lat}&lon=${lon}`);
       const rows = await res.json();
@@ -154,6 +155,25 @@ export default function App() {
       setExpandedHistory({});
       setViewMode("forecastHistory");
     } catch (e) { setError(`Failed to load forecast history: ${e.message}`); }
+    finally { setLoading(false); }
+  }
+
+  async function fetchCompare(historyId) {
+    setLoading(true); setError(""); setViewMode(null); setComparison(null);
+    try {
+      const qs = new URLSearchParams({
+        lat: String(lat),
+        lon: String(lon),
+      });
+      if (historyId != null) qs.set("history_id", String(historyId));
+      if (start) qs.set("start", start);
+      if (end) qs.set("end", end);
+      const res = await fetch(`${API_BASE_URL}/compare?${qs.toString()}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setComparison(data);
+      setViewMode("compare");
+    } catch (e) { setError(`Compare error: ${e.message}`); }
     finally { setLoading(false); }
   }
 
@@ -392,6 +412,23 @@ export default function App() {
                                 >
                                   {open ? "Hide details" : "Show details"}
                                 </button>
+                                <span style={{ display: "inline-block", width: 8 }} />
+                                <button
+                                  style={{
+                                    background: "#0ea5e9",
+                                    border: "1px solid transparent",
+                                    color: "#fff",
+                                    padding: "6px 10px",
+                                    borderRadius: 6,
+                                    cursor: "pointer",
+                                    fontSize: 13,
+                                  }}
+                                  onClick={() => fetchCompare(r.id)}
+                                  disabled={loading}
+                                  title="Compare this saved forecast with actuals (uses optional date range above)"
+                                >
+                                  {loading ? "…" : "Compare"}
+                                </button>
                               </td>
                             </tr>
 
@@ -454,6 +491,74 @@ export default function App() {
                   </table>
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {viewMode === "compare" && comparison && (
+          <div style={{ marginTop: 16 }}>
+            <div style={styles.card}>
+              <h3 style={styles.sectionTitle}>
+                Forecast vs Actuals • ({Number(comparison.lat).toFixed(2)}, {Number(comparison.lon).toFixed(2)})
+              </h3>
+              {comparison.history_timestamp && (
+                <div style={{ color: "#64748b", textAlign: "center", marginBottom: 8 }}>
+                  Saved forecast: {new Date(comparison.history_timestamp).toLocaleString()}
+                </div>
+              )}
+              <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginBottom: 12 }}>
+                <div style={{ padding: 10, border: "1px solid #e5e7eb", borderRadius: 8, minWidth: 180, textAlign: "center" }}>
+                  <div style={{ fontSize: 12, color: "#64748b" }}>MAE Tmin (°C)</div>
+                  <div style={{ fontSize: 18, fontWeight: 700 }}>{Number(comparison.metrics.mae_temp_min || 0).toFixed(2)}</div>
+                </div>
+                <div style={{ padding: 10, border: "1px solid #e5e7eb", borderRadius: 8, minWidth: 180, textAlign: "center" }}>
+                  <div style={{ fontSize: 12, color: "#64748b" }}>MAE Tmax (°C)</div>
+                  <div style={{ fontSize: 18, fontWeight: 700 }}>{Number(comparison.metrics.mae_temp_max || 0).toFixed(2)}</div>
+                </div>
+                <div style={{ padding: 10, border: "1px solid #e5e7eb", borderRadius: 8, minWidth: 180, textAlign: "center" }}>
+                  <div style={{ fontSize: 12, color: "#64748b" }}>MAE Precip (mm)</div>
+                  <div style={{ fontSize: 18, fontWeight: 700 }}>{Number(comparison.metrics.mae_precipitation_sum || 0).toFixed(2)}</div>
+                </div>
+                <div style={{ padding: 10, border: "1px solid #e5e7eb", borderRadius: 8, minWidth: 180, textAlign: "center" }}>
+                  <div style={{ fontSize: 12, color: "#64748b" }}>Days compared</div>
+                  <div style={{ fontSize: 18, fontWeight: 700 }}>{comparison.metrics.count}</div>
+                </div>
+              </div>
+
+              <div style={styles.tableWrap}>
+                <table style={styles.table}>
+                  <thead>
+                    <tr>
+                      <th style={styles.th}>Date</th>
+                      <th style={styles.th}>Fc Tmin</th>
+                      <th style={styles.th}>Act Tmin</th>
+                      <th style={styles.th}>Δ Tmin</th>
+                      <th style={styles.th}>Fc Tmax</th>
+                      <th style={styles.th}>Act Tmax</th>
+                      <th style={styles.th}>Δ Tmax</th>
+                      <th style={styles.th}>Fc Precip</th>
+                      <th style={styles.th}>Act Precip</th>
+                      <th style={styles.th}>Δ Precip</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {comparison.items.map((i) => (
+                      <tr key={i.date}>
+                        <td style={styles.td}>{i.date}</td>
+                        <td style={styles.td}>{i.forecast_temp_min != null ? Number(i.forecast_temp_min).toFixed(1) : "-"}</td>
+                        <td style={styles.td}>{i.actual_temp_min != null ? Number(i.actual_temp_min).toFixed(1) : "-"}</td>
+                        <td style={styles.td}>{i.delta_temp_min != null ? Number(i.delta_temp_min).toFixed(1) : "-"}</td>
+                        <td style={styles.td}>{i.forecast_temp_max != null ? Number(i.forecast_temp_max).toFixed(1) : "-"}</td>
+                        <td style={styles.td}>{i.actual_temp_max != null ? Number(i.actual_temp_max).toFixed(1) : "-"}</td>
+                        <td style={styles.td}>{i.delta_temp_max != null ? Number(i.delta_temp_max).toFixed(1) : "-"}</td>
+                        <td style={styles.td}>{i.forecast_precipitation_sum != null ? Number(i.forecast_precipitation_sum).toFixed(1) : "-"}</td>
+                        <td style={styles.td}>{i.actual_precipitation_sum != null ? Number(i.actual_precipitation_sum).toFixed(1) : "-"}</td>
+                        <td style={styles.td}>{i.delta_precipitation_sum != null ? Number(i.delta_precipitation_sum).toFixed(1) : "-"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}

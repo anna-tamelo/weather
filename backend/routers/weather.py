@@ -7,6 +7,8 @@ from services.ensemble import build_ensemble
 from services.open_meteo import fetch_open_meteo, fetch_open_meteo_history
 from services.weatherapi import fetch_weatherapi
 from services.supabase import save_forecast, get_forecast_history
+from services.comparison import compare_forecast_to_actuals
+from schemas.weather import ComparisonResult
 
 
 router = APIRouter()
@@ -55,3 +57,17 @@ async def forecast_history(lat: float, lon: float):
         return await get_forecast_history(lat, lon)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc))
+
+
+@router.get("/compare", response_model=ComparisonResult)
+async def compare(
+    lat: float = Query(...),
+    lon: float = Query(...),
+    start: str | None = Query(None),
+    end: str | None = Query(None),
+    history_id: str | None = Query(None),
+):
+    try:
+        return await compare_forecast_to_actuals(lat=lat, lon=lon, start=start, end=end, history_id=history_id)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to compare forecast to actuals: {exc}")

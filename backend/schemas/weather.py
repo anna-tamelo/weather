@@ -3,6 +3,34 @@ from typing import List
 from pydantic import BaseModel
 
 
+class ComparisonDaily(BaseModel):
+	date: str
+	forecast_temp_min: float
+	forecast_temp_max: float
+	forecast_precipitation_sum: float
+	actual_temp_min: float | None
+	actual_temp_max: float | None
+	actual_precipitation_sum: float | None
+	delta_temp_min: float | None
+	delta_temp_max: float | None
+	delta_precipitation_sum: float | None
+
+
+class ComparisonMetrics(BaseModel):
+	mae_temp_min: float
+	mae_temp_max: float
+	mae_precipitation_sum: float
+	count: int
+
+
+class ComparisonResult(BaseModel):
+	lat: float
+	lon: float
+	history_timestamp: str | None
+	items: List[ComparisonDaily]
+	metrics: ComparisonMetrics
+
+
 class DailyForecast(BaseModel):
     date: str
     temp_min: float
