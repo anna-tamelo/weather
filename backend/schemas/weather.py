@@ -49,3 +49,18 @@ class EnsembleForecast(BaseModel):
     days: int
     sources: List[SourceForecast]
     ensemble: List[DailyForecast]
+
+
+class CalibratedDaily(BaseModel):
+	date: str
+	tmin_calibrated: float
+	tmax_calibrated: float
+	prec_calibrated: float
+
+
+class CalibratedForecast(BaseModel):
+	lat: float
+	lon: float
+	days: int
+	calibrated: List[CalibratedDaily]
+	base: EnsembleForecast
