@@ -7,7 +7,10 @@ export default function App() {
   const [days, setDays] = useState(3);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
+
+  // unified: can hold either old EnsembleForecast or new { base, calibrated }
   const [forecast, setForecast] = useState(null);
+
   const [forecastHistory, setForecastHistory] = useState([]);
   const [comparison, setComparison] = useState(null);
   const [viewMode, setViewMode] = useState(null);
@@ -20,146 +23,236 @@ export default function App() {
   const CONTROL_RADIUS = 8;
   const CONTROL_FONT_SIZE = 14;
 
-  const styles = useMemo(() => ({
-    page: {
-      fontFamily: "Inter, system-ui, Segoe UI, Roboto, Arial, sans-serif",
-      minHeight: "100vh",
-      display: "flex",
-      alignItems: "flex-start",
-      justifyContent: "center",
-      background: "#f8fafc",
-      padding: "24px 12px",
-    },
-    container: { width: "100%", maxWidth: 960 },
-    card: {
-      background: "#fff",
-      border: "1px solid #e5e7eb",
-      borderRadius: 12,
-      boxShadow: "0 1px 2px rgba(0,0,0,.04)",
-      padding: 16,
-    },
-    header: { textAlign: "center", color: "#0f172a", margin: "0 0 16px" },
-    inputCol: {
-      ...this?.card,
-    },
-    group: {
-      display: "flex",
-      flexDirection: "column",
-      gap: 8,
-      marginBottom: 12,
-      alignItems: "center",
-    },
-    row: {
-      display: "flex",
-      gap: 12,
-      flexWrap: "wrap",
-      justifyContent: "center",
-      alignItems: "flex-end",
-    },
-    label: { fontSize: 14, color: "#334155" },
-    input: {
-    width: CONTROL_WIDTH,
-    height: CONTROL_HEIGHT,
-    boxSizing: "border-box",
-    padding: "0 10px",
-    border: "1px solid #cbd5e1",
-    borderRadius: CONTROL_RADIUS,
-    fontSize: CONTROL_FONT_SIZE,
-    background: "#fff",
-    lineHeight: `${CONTROL_HEIGHT - 2}px`,
-  },
-  button: (color = "#0ea5e9", disabled = false) => ({
-    width: CONTROL_WIDTH,
-    height: CONTROL_HEIGHT,
-    boxSizing: "border-box",
-    padding: "0 10px",
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: CONTROL_RADIUS,
-    border: "1px solid transparent",
-    background: disabled ? "#94a3b8" : color,
-    color: "#fff",
-    cursor: disabled ? "not-allowed" : "pointer",
-    fontSize: CONTROL_FONT_SIZE,
-    fontWeight: 600,
-  }),
-    danger: {
-      background: "#fee2e2",
-      border: "1px solid #fecaca",
-      color: "#991b1b",
-      padding: 12,
-      borderRadius: 8,
-      marginTop: 12,
-      textAlign: "center",
-    },
-    sectionTitle: { margin: "14px 0 10px", fontSize: 18, color: "#0f172a", textAlign: "center" },
-    tableWrap: { overflowX: "auto" },
-    table: {
-      width: "100%",
-      borderCollapse: "separate",
-      borderSpacing: 0,
-      border: "1px solid #e5e7eb",
-      borderRadius: 8,
-      background: "#fff",
-    },
-    th: {
-      textAlign: "left",
-      background: "#f1f5f9",
-      color: "#0f172a",
-      padding: "10px 12px",
-      borderBottom: "1px solid #e5e7eb",
-      fontWeight: 700,
-      whiteSpace: "nowrap",
-    },
-    td: {
-      padding: "10px 12px",
-      borderBottom: "1px solid #f1f5f9",
-      color: "#0f172a",
-      whiteSpace: "nowrap",
-    },
-    muted: { color: "#64748b", textAlign: "center" },
-  }), []);
+  // --- helpers: tolerate different calibrated field names ---
+  function getTmin(d) {
+    const v =
+      d?.temp_min ??
+      d?.tmin ??
+      d?.tmin_calibrated ??
+      d?.temp_min_calibrated ??
+      d?.tempMin ??
+      null;
+    return v == null ? null : Number(v);
+  }
+  function getTmax(d) {
+    const v =
+      d?.temp_max ??
+      d?.tmax ??
+      d?.tmax_calibrated ??
+      d?.temp_max_calibrated ??
+      d?.tempMax ??
+      null;
+    return v == null ? null : Number(v);
+  }
+  function getPrec(d) {
+    const v =
+      d?.precipitation_sum ??
+      d?.prec ??
+      d?.prec_calibrated ??
+      d?.precip_calibrated ??
+      d?.precipitation_sum_calibrated ??
+      null;
+    return v == null ? null : Number(v);
+  }
+
+  // normalize API responses (new + old)
+  function normalizeForecastPayload(raw) {
+    if (!raw) return null;
+
+    // NEW: { lat, lon, days, base: { ensemble, sources }, calibrated: [...] }
+    if (raw.base && (raw.calibrated || raw.base.ensemble || raw.base.sources)) {
+      const base = raw.base || {};
+      return {
+        lat: raw.lat,
+        lon: raw.lon,
+        days: raw.days ?? base.days ?? (base.ensemble?.length ?? raw.calibrated?.length ?? 0),
+        calibrated: Array.isArray(raw.calibrated) ? raw.calibrated : [],
+        ensemble: Array.isArray(base.ensemble) ? base.ensemble : [],
+        sources: Array.isArray(base.sources) ? base.sources : [],
+        hasCalibrated: Array.isArray(raw.calibrated) && raw.calibrated.length > 0,
+      };
+    }
+
+    // OLD: { lat, lon, days, ensemble: [...], sources: [...] }
+    return {
+      lat: raw.lat,
+      lon: raw.lon,
+      days: raw.days ?? (raw.ensemble?.length ?? 0),
+      calibrated: [],
+      ensemble: Array.isArray(raw.ensemble) ? raw.ensemble : [],
+      sources: Array.isArray(raw.sources) ? raw.sources : [],
+      hasCalibrated: false,
+    };
+  }
+
+  const styles = useMemo(
+    () => ({
+      page: {
+        fontFamily: "Inter, system-ui, Segoe UI, Roboto, Arial, sans-serif",
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "flex-start",
+        justifyContent: "center",
+        background: "#f8fafc",
+        padding: "24px 12px",
+      },
+      container: { width: "100%", maxWidth: 960 },
+      card: {
+        background: "#fff",
+        border: "1px solid #e5e7eb",
+        borderRadius: 12,
+        boxShadow: "0 1px 2px rgba(0,0,0,.04)",
+        padding: 16,
+      },
+      header: { textAlign: "center", color: "#0f172a", margin: "0 0 16px" },
+      group: {
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        marginBottom: 12,
+        alignItems: "center",
+      },
+      row: {
+        display: "flex",
+        gap: 12,
+        flexWrap: "wrap",
+        justifyContent: "center",
+        alignItems: "flex-end",
+      },
+      label: { fontSize: 14, color: "#334155" },
+      input: {
+        width: CONTROL_WIDTH,
+        height: CONTROL_HEIGHT,
+        boxSizing: "border-box",
+        padding: "0 10px",
+        border: "1px solid #cbd5e1",
+        borderRadius: CONTROL_RADIUS,
+        fontSize: CONTROL_FONT_SIZE,
+        background: "#fff",
+        lineHeight: `${CONTROL_HEIGHT - 2}px`,
+      },
+      button: (color = "#0ea5e9", disabled = false) => ({
+        width: CONTROL_WIDTH,
+        height: CONTROL_HEIGHT,
+        boxSizing: "border-box",
+        padding: "0 10px",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: CONTROL_RADIUS,
+        border: "1px solid transparent",
+        background: disabled ? "#94a3b8" : color,
+        color: "#fff",
+        cursor: disabled ? "not-allowed" : "pointer",
+        fontSize: CONTROL_FONT_SIZE,
+        fontWeight: 600,
+      }),
+      danger: {
+        background: "#fee2e2",
+        border: "1px solid #fecaca",
+        color: "#991b1b",
+        padding: 12,
+        borderRadius: 8,
+        marginTop: 12,
+        textAlign: "center",
+      },
+      sectionTitle: {
+        margin: "14px 0 10px",
+        fontSize: 18,
+        color: "#0f172a",
+        textAlign: "center",
+      },
+      tableWrap: { overflowX: "auto" },
+      table: {
+        width: "100%",
+        borderCollapse: "separate",
+        borderSpacing: 0,
+        border: "1px solid #e5e7eb",
+        borderRadius: 8,
+        background: "#fff",
+      },
+      th: {
+        textAlign: "left",
+        background: "#f1f5f9",
+        color: "#0f172a",
+        padding: "10px 12px",
+        borderBottom: "1px solid #e5e7eb",
+        fontWeight: 700,
+        whiteSpace: "nowrap",
+      },
+      td: {
+        padding: "10px 12px",
+        borderBottom: "1px solid #f1f5f9",
+        color: "#0f172a",
+        whiteSpace: "nowrap",
+      },
+      muted: { color: "#64748b", textAlign: "center" },
+    }),
+    []
+  );
 
   async function fetchForecast() {
-    setLoading(true); setError(""); setViewMode(null); setForecast(null); setComparison(null);
+    setLoading(true);
+    setError("");
+    setViewMode(null);
+    setForecast(null);
+    setComparison(null);
     try {
       const url = `${API_BASE_URL}/forecast?lat=${lat}&lon=${lon}&days=${days}`;
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setForecast(await res.json());
       setViewMode("forecast");
-    } catch (e) { setError(`Error fetching forecast: ${e.message}`); }
-    finally { setLoading(false); }
+    } catch (e) {
+      setError(`Error fetching forecast: ${e.message}`);
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function fetchHistory() {
     if (!start || !end) return;
-    setLoading(true); setError(""); setViewMode(null); setForecast(null); setComparison(null);
+    setLoading(true);
+    setError("");
+    setViewMode(null);
+    setForecast(null);
+    setComparison(null);
     try {
       const url = `${API_BASE_URL}/history?lat=${lat}&lon=${lon}&start=${start}&end=${end}`;
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setForecast(await res.json());
       setViewMode("history");
-    } catch (e) { setError(`History fetch error: ${e.message}`); }
-    finally { setLoading(false); }
+    } catch (e) {
+      setError(`History fetch error: ${e.message}`);
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function loadForecastHistory() {
-    setLoading(true); setError(""); setViewMode(null); setComparison(null);
+    setLoading(true);
+    setError("");
+    setViewMode(null);
+    setComparison(null);
     try {
       const res = await fetch(`${API_BASE_URL}/forecast-history?lat=${lat}&lon=${lon}`);
       const rows = await res.json();
       setForecastHistory(Array.isArray(rows) ? rows : []);
       setExpandedHistory({});
       setViewMode("forecastHistory");
-    } catch (e) { setError(`Failed to load forecast history: ${e.message}`); }
-    finally { setLoading(false); }
+    } catch (e) {
+      setError(`Failed to load forecast history: ${e.message}`);
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function fetchCompare(historyId) {
-    setLoading(true); setError(""); setViewMode(null); setComparison(null);
+    setLoading(true);
+    setError("");
+    setViewMode(null);
+    setComparison(null);
     try {
       const qs = new URLSearchParams({
         lat: String(lat),
@@ -173,11 +266,14 @@ export default function App() {
       const data = await res.json();
       setComparison(data);
       setViewMode("compare");
-    } catch (e) { setError(`Compare error: ${e.message}`); }
-    finally { setLoading(false); }
+    } catch (e) {
+      setError(`Compare error: ${e.message}`);
+    } finally {
+      setLoading(false);
+    }
   }
 
-  function HistorySection({ title, daily, styles, rowKeyPrefix }) {
+  function ForecastSection({ title, daily, rowKeyPrefix }) {
     if (!Array.isArray(daily) || daily.length === 0) return null;
     return (
       <div style={{ marginTop: 10 }}>
@@ -187,18 +283,18 @@ export default function App() {
             <thead>
               <tr>
                 <th style={styles.th}>Date</th>
-                <th style={styles.th}>Avg Tmin</th>
-                <th style={styles.th}>Avg Tmax</th>
-                <th style={styles.th}>Avg Precip</th>
+                <th style={styles.th}>Tmin</th>
+                <th style={styles.th}>Tmax</th>
+                <th style={styles.th}>Precip</th>
               </tr>
             </thead>
             <tbody>
               {daily.map((d) => (
                 <tr key={`${rowKeyPrefix}-${d.date}`}>
                   <td style={styles.td}>{d.date}</td>
-                  <td style={styles.td}>{Number(d.temp_min).toFixed(1)}</td>
-                  <td style={styles.td}>{Number(d.temp_max).toFixed(1)}</td>
-                  <td style={styles.td}>{Number(d.precipitation_sum).toFixed(1)}</td>
+                  <td style={styles.td}>{getTmin(d) != null ? getTmin(d).toFixed(1) : "-"}</td>
+                  <td style={styles.td}>{getTmax(d) != null ? getTmax(d).toFixed(1) : "-"}</td>
+                  <td style={styles.td}>{getPrec(d) != null ? getPrec(d).toFixed(1) : "-"}</td>
                 </tr>
               ))}
             </tbody>
@@ -208,11 +304,14 @@ export default function App() {
     );
   }
 
+  const normalized = normalizeForecastPayload(forecast);
+
   return (
     <div style={styles.page}>
       <div style={styles.container}>
-        <h1 style={styles.header}>🌤️ Weather Ensemble</h1>
+        <h1 style={styles.header}>🌤️ Weather Forecast</h1>
 
+        {/* Controls */}
         <div style={styles.card}>
           <div style={styles.group}>
             <div className="row" style={styles.row}>
@@ -242,7 +341,7 @@ export default function App() {
               <div>
                 <div style={styles.label}>Days (1–7)</div>
                 <input
-                  style={{ ...styles.input, width: 110 }}
+                  style={styles.input}
                   type="number"
                   min={1}
                   max={7}
@@ -252,11 +351,7 @@ export default function App() {
                   }
                 />
               </div>
-              <button
-                style={styles.button("#0ea5e9", loading)}
-                onClick={fetchForecast}
-                disabled={loading}
-              >
+              <button style={styles.button("#0ea5e9", loading)} onClick={fetchForecast} disabled={loading}>
                 {loading ? "Loading…" : "Get Forecast"}
               </button>
             </div>
@@ -266,21 +361,11 @@ export default function App() {
             <div className="row" style={styles.row}>
               <div>
                 <div style={styles.label}>Start date</div>
-                <input
-                  style={styles.input}
-                  type="date"
-                  value={start}
-                  onChange={(e) => setStart(e.target.value)}
-                />
+                <input style={styles.input} type="date" value={start} onChange={(e) => setStart(e.target.value)} />
               </div>
               <div>
                 <div style={styles.label}>End date</div>
-                <input
-                  style={styles.input}
-                  type="date"
-                  value={end}
-                  onChange={(e) => setEnd(e.target.value)}
-                />
+                <input style={styles.input} type="date" value={end} onChange={(e) => setEnd(e.target.value)} />
               </div>
               <button
                 style={styles.button("#10b981", loading || !start || !end)}
@@ -301,77 +386,52 @@ export default function App() {
           {error && <div style={styles.danger}>{error}</div>}
         </div>
 
-
-        {viewMode && (viewMode === "forecast" || viewMode === "history") && forecast && (
+        {/* Forecast / History view */}
+        {viewMode && (viewMode === "forecast" || viewMode === "history") && normalized && (
           <div style={{ marginTop: 16 }}>
             <div style={styles.card}>
               <h3 style={styles.sectionTitle}>
-                {viewMode === "forecast" ? "Ensemble (Forecast)" : "Ensemble (History)"} • (
-                {forecast.lat.toFixed(2)}, {forecast.lon.toFixed(2)})
+                {viewMode === "forecast" ? "Forecast" : "History"} • ({Number(normalized.lat).toFixed(2)},{" "}
+                {Number(normalized.lon).toFixed(2)})
               </h3>
-              <div style={styles.tableWrap}>
-                <table style={styles.table}>
-                  <thead>
-                    <tr>
-                      <th style={styles.th}>Date</th>
-                      <th style={styles.th}>Avg Tmin (°C)</th>
-                      <th style={styles.th}>Avg Tmax (°C)</th>
-                      <th style={styles.th}>Avg Precip (mm)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {forecast.ensemble.map((d) => (
-                      <tr key={d.date}>
-                        <td style={styles.td}>{d.date}</td>
-                        <td style={styles.td}>{d.temp_min?.toFixed(1)}</td>
-                        <td style={styles.td}>{d.temp_max?.toFixed(1)}</td>
-                        <td style={styles.td}>{d.precipitation_sum?.toFixed(1)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
 
-            <div style={{ height: 12 }} />
+              {/* Calibrated first (if present) */}
+              {normalized.hasCalibrated && (
+                <ForecastSection
+                  title="calibrated"
+                  daily={normalized.calibrated}
+                  rowKeyPrefix={`${viewMode}-calibrated`}
+                />
+              )}
 
-            <div style={styles.card}>
-              <h3 style={styles.sectionTitle}>Sources</h3>
-              {forecast.sources.map((src) => (
-                <div key={src.source} style={{ marginBottom: 12 }}>
-                  <div style={{ fontWeight: 700, marginBottom: 6 }}>{src.source}</div>
-                  {src.daily.length ? (
-                    <div style={styles.tableWrap}>
-                      <table style={styles.table}>
-                        <thead>
-                          <tr>
-                            <th style={styles.th}>Date</th>
-                            <th style={styles.th}>Tmin</th>
-                            <th style={styles.th}>Tmax</th>
-                            <th style={styles.th}>Precip</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {src.daily.map((d) => (
-                            <tr key={d.date}>
-                              <td style={styles.td}>{d.date}</td>
-                              <td style={styles.td}>{d.temp_min?.toFixed(1)}</td>
-                              <td style={styles.td}>{d.temp_max?.toFixed(1)}</td>
-                              <td style={styles.td}>{d.precipitation_sum?.toFixed(1)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : (
-                    <div style={styles.muted}>No data for this source.</div>
-                  )}
+              {/* Base ensemble (always show if present) */}
+              <ForecastSection
+                title={normalized.hasCalibrated ? "ensemble (base)" : "ensemble"}
+                daily={normalized.ensemble}
+                rowKeyPrefix={`${viewMode}-ensemble`}
+              />
+
+              {/* Sources */}
+              {Array.isArray(normalized.sources) && normalized.sources.length > 0 && (
+                <div style={{ marginTop: 14 }}>
+                  <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 6, textAlign: "center" }}>
+                    Sources
+                  </div>
+                  {normalized.sources.map((src, idx) => (
+                    <ForecastSection
+                      key={`${src.source || idx}`}
+                      title={src.source || `source_${idx + 1}`}
+                      daily={src.daily}
+                      rowKeyPrefix={`${viewMode}-src-${src.source || idx}`}
+                    />
+                  ))}
                 </div>
-              ))}
+              )}
             </div>
           </div>
         )}
 
+        {/* Forecast history view */}
         {viewMode === "forecastHistory" && (
           <div style={{ marginTop: 16 }}>
             <div style={styles.card}>
@@ -391,8 +451,8 @@ export default function App() {
                     <tbody>
                       {forecastHistory.map((r) => {
                         const open = !!expandedHistory[r.id];
-                        const toggle = () =>
-                          setExpandedHistory((s) => ({ ...s, [r.id]: !open }));
+                        const toggle = () => setExpandedHistory((s) => ({ ...s, [r.id]: !open }));
+
                         return (
                           <React.Fragment key={r.id}>
                             <tr>
@@ -437,46 +497,74 @@ export default function App() {
                                 <td colSpan={3} style={{ padding: 0 }}>
                                   <div style={{ padding: 12, background: "#fafafa" }}>
                                     {(() => {
-                                      const saved = r.raw_response ?? r.forecast ?? {};
-                                      const ensemble = saved.ensemble;
-                                      const sources = Array.isArray(saved.sources) ? saved.sources : [];
+                                      const savedRaw = r.raw_response ?? r.forecast ?? {};
+                                      const saved = normalizeForecastPayload(savedRaw);
+
+                                      if (!saved) {
+                                        return (
+                                          <pre
+                                            style={{
+                                              margin: 0,
+                                              padding: 12,
+                                              background: "#fff",
+                                              border: "1px solid #e5e7eb",
+                                              borderRadius: 8,
+                                              fontFamily:
+                                                "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                                              fontSize: 13,
+                                              overflowX: "auto",
+                                            }}
+                                          >
+                                            {JSON.stringify(savedRaw, null, 2)}
+                                          </pre>
+                                        );
+                                      }
 
                                       return (
                                         <div>
-                                          <HistorySection
-                                            title="Ensemble"
-                                            daily={ensemble}
-                                            styles={styles}
+                                          {saved.hasCalibrated && (
+                                            <ForecastSection
+                                              title="calibrated"
+                                              daily={saved.calibrated}
+                                              rowKeyPrefix={`${r.id}-calibrated`}
+                                            />
+                                          )}
+
+                                          <ForecastSection
+                                            title={saved.hasCalibrated ? "ensemble (base)" : "ensemble"}
+                                            daily={saved.ensemble}
                                             rowKeyPrefix={`${r.id}-ensemble`}
                                           />
 
-                                          {sources.map((src, idx) => (
-                                            <HistorySection
-                                              key={`${r.id}-src-${idx}`}
-                                              title={src.source || `source_${idx + 1}`}
-                                              daily={src.daily}
-                                              styles={styles}
-                                              rowKeyPrefix={`${r.id}-${src.source || idx}`}
-                                            />
-                                          ))}
+                                          {Array.isArray(saved.sources) &&
+                                            saved.sources.map((src, idx) => (
+                                              <ForecastSection
+                                                key={`${r.id}-src-${idx}`}
+                                                title={src.source || `source_${idx + 1}`}
+                                                daily={src.daily}
+                                                rowKeyPrefix={`${r.id}-${src.source || idx}`}
+                                              />
+                                            ))}
 
-                                          {!ensemble && sources.length === 0 && (
-                                            <pre
-                                              style={{
-                                                marginTop: 10,
-                                                padding: 12,
-                                                background: "#fff",
-                                                border: "1px solid #e5e7eb",
-                                                borderRadius: 8,
-                                                fontFamily:
-                                                  "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-                                                fontSize: 13,
-                                                overflowX: "auto",
-                                              }}
-                                            >
-                                              {JSON.stringify(saved, null, 2)}
-                                            </pre>
-                                          )}
+                                          {!saved.hasCalibrated &&
+                                            (!saved.ensemble || saved.ensemble.length === 0) &&
+                                            (!saved.sources || saved.sources.length === 0) && (
+                                              <pre
+                                                style={{
+                                                  marginTop: 10,
+                                                  padding: 12,
+                                                  background: "#fff",
+                                                  border: "1px solid #e5e7eb",
+                                                  borderRadius: 8,
+                                                  fontFamily:
+                                                    "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                                                  fontSize: 13,
+                                                  overflowX: "auto",
+                                                }}
+                                              >
+                                                {JSON.stringify(savedRaw, null, 2)}
+                                              </pre>
+                                            )}
                                         </div>
                                       );
                                     })()}
@@ -495,6 +583,7 @@ export default function App() {
           </div>
         )}
 
+        {/* Compare view unchanged */}
         {viewMode === "compare" && comparison && (
           <div style={{ marginTop: 16 }}>
             <div style={styles.card}>
@@ -506,6 +595,7 @@ export default function App() {
                   Saved forecast: {new Date(comparison.history_timestamp).toLocaleString()}
                 </div>
               )}
+
               <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginBottom: 12 }}>
                 <div style={{ padding: 10, border: "1px solid #e5e7eb", borderRadius: 8, minWidth: 180, textAlign: "center" }}>
                   <div style={{ fontSize: 12, color: "#64748b" }}>MAE Tmin (°C)</div>
@@ -562,6 +652,7 @@ export default function App() {
             </div>
           </div>
         )}
+
       </div>
     </div>
   );
