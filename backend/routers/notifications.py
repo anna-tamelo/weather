@@ -1,26 +1,40 @@
-import os
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
+from pydantic import BaseModel, EmailStr
+
+from services.notification_store import (
+    add_email,
+    remove_email,
+    list_emails,
+)
 from services.notifications_email import send_email
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
-@router.post("/email/test")
-async def email_test():
-    try:
-        to = os.getenv("TEST_EMAIL_TO", "").strip()
-        if not to:
-            raise HTTPException(
-                status_code=400,
-                detail="TEST_EMAIL_TO is empty. Set it in .env / docker-compose.",
-            )
 
-        await send_email(
-            subject="ZPRP: test",
-            text="If you got this SMTP works.",
-            to_emails=[to],
-        )
-        return {"status": "ok", "sent_to": [to]}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+class EmailRequest(BaseModel):
+    email: EmailStr
+
+
+@router.get("/email/subscribers")
+async def subscribers():
+    return {"emails": await list_emails()}
+
+
+@router.post("/email/subscribe")
+async def subscribe(req: EmailRequest):
+    return {"emails": await add_email(req.email)}
+
+
+@router.post("/email/unsubscribe")
+async def unsubscribe(req: EmailRequest):
+    return {"emails": await remove_email(req.email)}
+
+
+@router.post("/email/test")
+async def test_email():
+    await send_email(
+        subject="Test email",
+        body="Email notifications are working",
+        to_emails=await list_emails(),
+    )
+    return {"status": "sent"}

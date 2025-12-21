@@ -6,6 +6,7 @@ from routers.auth import router as auth_router
 from services.scheduler import start_scheduler, stop_scheduler
 from services.calibration import load_models
 from routers.notifications import router as notifications_router
+from routers.scheduler import router as scheduler_router
 
 
 app = FastAPI(title="Weather Ensemble Prototype")
@@ -33,6 +34,7 @@ async def _shutdown():
     await stop_scheduler()
 
 app.include_router(notifications_router)
+app.include_router(scheduler_router)
 
 
 if __name__ == "__main__":

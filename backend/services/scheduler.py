@@ -8,6 +8,7 @@ from services.ensemble import build_ensemble
 from services.open_meteo import fetch_open_meteo
 from services.weatherapi import fetch_weatherapi
 from services.supabase import save_forecast
+from services.notifications_dispatcher import notify_run
 
 logger = logging.getLogger("scheduler")
 
@@ -72,6 +73,14 @@ async def _run_once():
             await save_forecast(lat, lon, days, result)
         except Exception as exc:  # noqa: BLE001
             logger.exception(f"Scheduler error for lat={lat}, lon={lon}: {exc}")
+
+    summary = (
+        f"Scheduler run finished \n"
+        f"Locations: {len(locations)}\n"
+        f"Days: {days}\n"
+        f"Interval: {settings.SCHEDULE_INTERVAL_HOURS}h\n"
+    )
+    await notify_run(summary)
 
 
 async def _loop():
