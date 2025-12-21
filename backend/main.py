@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from config import settings  # noqa: F401
 from routers.weather import router as weather_router
+from routers.auth import router as auth_router
 from services.scheduler import start_scheduler, stop_scheduler
 from services.calibration import load_models
 
@@ -17,6 +18,7 @@ app.add_middleware(
 )
 
 app.include_router(weather_router)
+app.include_router(auth_router)
 
 
 @app.on_event("startup")

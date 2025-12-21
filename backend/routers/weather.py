@@ -1,22 +1,39 @@
 import asyncio
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, BackgroundTasks, Depends
 
-from schemas.weather import EnsembleForecast
+from schemas.weather import (
+    EnsembleForecast,
+    ComparisonResult,
+    CalibratedForecast,
+    CalibratedDaily,
+)
 from services.ensemble import build_ensemble
 from services.open_meteo import fetch_open_meteo, fetch_open_meteo_history
 from services.weatherapi import fetch_weatherapi
-from services.supabase import save_forecast, get_forecast_history
 from services.comparison import compare_forecast_to_actuals
 from services.calibration import calibrate_forecast
-from schemas.weather import ComparisonResult, CalibratedForecast, CalibratedDaily, EnsembleForecast
+from services.supabase import save_forecast, get_forecast_history
+
+from services.auth import get_current_user_optional
+from services.emailer import send_email
 
 
 router = APIRouter()
 
 
 @router.get("/forecast", response_model=CalibratedForecast)
-async def forecast_calibrated(lat: float = Query(...), lon: float = Query(...), days: int = Query(3, ge=1, le=7)):
+async def forecast_calibrated(
+    background_tasks: BackgroundTasks,
+    user=Depends(get_current_user_optional),
+    lat: float = Query(...),
+    lon: float = Query(...),
+    days: int = Query(3, ge=1, le=7),
+    notify_email: bool = Query(
+        False,
+        description="If true and user is logged in, send this forecast by email",
+    ),
+):
     try:
         results = await asyncio.gather(
             fetch_open_meteo(lat, lon, days),
@@ -49,7 +66,12 @@ async def forecast_calibrated(lat: float = Query(...), lon: float = Query(...), 
         calibrated=[CalibratedDaily(**row) for row in calibrated_rows],
         base=base,
     )
-    await save_forecast(lat, lon, days, result)
+    await save_forecast(lat, lon, days, result, user_id=user.get("id") if user else None)
+
+    if notify_email and user and user.get("email"):
+        body = f"Forecast for lat={lat}, lon={lon}, days={days}\n\n{result.model_dump_json(indent=2)}"
+        background_tasks.add_task(send_email, user["email"], "Your weather forecast", body)
+
     return result
 
 @router.get("/history", response_model=EnsembleForecast)
@@ -68,11 +90,12 @@ async def history(lat: float = Query(...), lon: float = Query(...), start: str =
     )
 
 @router.get("/forecast-history")
-async def forecast_history(lat: float, lon: float):
-    try:
-        return await get_forecast_history(lat, lon)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
+async def forecast_history(lat: float, lon: float, mine: bool = Query(False), user=Depends(get_current_user_optional)):
+    if mine:
+        if not user or not user.get("id"):
+            raise HTTPException(status_code=401, detail="Login required for mine=true")
+        return await get_forecast_history(lat, lon, user_id=user["id"])
+    return await get_forecast_history(lat, lon)
 
 
 @router.get("/compare", response_model=ComparisonResult)
