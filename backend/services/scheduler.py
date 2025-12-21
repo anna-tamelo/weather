@@ -8,7 +8,7 @@ from services.ensemble import build_ensemble
 from services.open_meteo import fetch_open_meteo
 from services.weatherapi import fetch_weatherapi
 from services.supabase import save_forecast
-from services.notifications_dispatcher import notify_run
+from services.notifications_dispatcher import notify_event
 
 logger = logging.getLogger("scheduler")
 
@@ -80,7 +80,11 @@ async def _run_once():
         f"Days: {days}\n"
         f"Interval: {settings.SCHEDULE_INTERVAL_HOURS}h\n"
     )
-    await notify_run(summary)
+    await notify_event(
+        event="forecast_updated",
+        subject="Weather Forecasts Updated",
+        body=summary,
+    )
 
 
 async def _loop():

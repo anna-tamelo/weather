@@ -1,25 +1,16 @@
 import os
 from services.notification_store import list_emails
 from services.notifications_email import send_email
+from services.notification_settings_store import get_emails_for_event
 
-
-async def notify_run(summary_text: str) -> dict:
-    if os.getenv("NOTIFICATIONS_ENABLED", "true").lower() in ("0", "false"):
+async def notify_event(event: str, subject: str, body: str) -> dict:
+    if os.getenv("NOTIFICATIONS_ENABLED", "true").lower() in ("0", "false", "no", "off"):
         return {"status": "disabled"}
 
-    emails = await list_emails()
-
+    emails = await get_emails_for_event(event)
     if not emails:
-        fallback = os.getenv("NOTIFY_EMAILS", "")
-        emails = [e.strip() for e in fallback.split(";") if e.strip()]
+        return {"status": "no recipients", "event": event}
 
-    if not emails:
-        return {"status": "no subscribers"}
+    await send_email(subject=subject, body=body, to_emails=emails)
 
-    await send_email(
-        subject=os.getenv("NOTIFY_SUBJECT", "Weather forecast update"),
-        body=summary_text,
-        to_emails=emails,
-    )
-
-    return {"status": "sent", "count": len(emails)}
+    return {"status": "sent", "event": event, "count": len(emails)}
