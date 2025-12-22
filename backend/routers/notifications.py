@@ -7,6 +7,8 @@ from services.notification_store import (
     list_emails,
 )
 from services.notifications_email import send_email
+from services.notifications_dispatcher import notify_event
+from services.notification_settings_store import get_emails_for_event
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
@@ -32,9 +34,18 @@ async def unsubscribe(req: EmailRequest):
 
 @router.post("/email/test")
 async def test_email():
-    await send_email(
-        subject="Test email",
-        body="Email notifications are working",
-        to_emails=await list_emails(),
+    return await notify_event(
+        event="forecast_updated",
+        subject="TEST: forecast_updated",
+        body="this is a test email for the forecast_updated event.",
     )
-    return {"status": "sent"}
+
+
+@router.get("/debug/recipients")
+async def debug_recipients(event: str = "forecast_updated"):
+    emails = await get_emails_for_event(event)
+    return {
+        "event": event,
+        "count": len(emails),
+        "emails": emails,
+    }

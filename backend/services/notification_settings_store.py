@@ -31,7 +31,7 @@ async def get_emails_for_event(event: str) -> List[str]:
     params = {
         "select": "user_id",
         "email_enabled": "eq.true",
-        "events": f"cs.{{{event}}}",
+        "events": f'cs.["{event}"]',
     }
     resp = await _request("GET", "notification_settings", params=params)
     if resp.status_code != 200:
