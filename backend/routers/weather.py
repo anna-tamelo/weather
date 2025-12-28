@@ -1,6 +1,6 @@
 import asyncio
 
-from fastapi import APIRouter, HTTPException, Query, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 
 from schemas.weather import (
     EnsembleForecast,
@@ -11,13 +11,14 @@ from schemas.weather import (
 from services.ensemble import build_ensemble
 from services.open_meteo import fetch_open_meteo, fetch_open_meteo_history
 from services.weatherapi import fetch_weatherapi
+from services.metno import fetch_metno
+from services.seventimer import fetch_7timer
 from services.comparison import compare_forecast_to_actuals
 from services.calibration import calibrate_forecast
 from services.supabase import save_forecast, get_forecast_history
 
 from services.auth import get_current_user_optional
 from services.emailer import send_email
-
 
 router = APIRouter()
 
@@ -38,6 +39,8 @@ async def forecast_calibrated(
         results = await asyncio.gather(
             fetch_open_meteo(lat, lon, days),
             fetch_weatherapi(lat, lon, days),
+            fetch_metno(lat, lon, days),
+            fetch_7timer(lat, lon, days),
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Failed to fetch upstream data: {exc}")
@@ -68,14 +71,25 @@ async def forecast_calibrated(
     )
     await save_forecast(lat, lon, days, result, user_id=user.get("id") if user else None)
 
-    if notify_email and user and user.get("email"):
-        body = f"Forecast for lat={lat}, lon={lon}, days={days}\n\n{result.model_dump_json(indent=2)}"
+    if notify_email:
+        if not user or not user.get("email"):
+            raise HTTPException(status_code=401, detail="Login required for notify_email=true")
+
+        body = (
+            f"Forecast for lat={lat}, lon={lon}, days={days}\n\n"
+            f"{result.model_dump_json(indent=2)}"
+        )
         background_tasks.add_task(send_email, user["email"], "Your weather forecast", body)
 
     return result
 
 @router.get("/history", response_model=EnsembleForecast)
-async def history(lat: float = Query(...), lon: float = Query(...), start: str = Query(...), end: str = Query(...)):
+async def history(
+    lat: float = Query(...),
+    lon: float = Query(...),
+    start: str = Query(...),
+    end: str = Query(...),
+):
     try:
         result = await fetch_open_meteo_history(lat, lon, start, end)
     except Exception as exc:
@@ -90,7 +104,12 @@ async def history(lat: float = Query(...), lon: float = Query(...), start: str =
     )
 
 @router.get("/forecast-history")
-async def forecast_history(lat: float, lon: float, mine: bool = Query(False), user=Depends(get_current_user_optional)):
+async def forecast_history(
+    lat: float,
+    lon: float,
+    mine: bool = Query(False),
+    user=Depends(get_current_user_optional),
+):
     if mine:
         if not user or not user.get("id"):
             raise HTTPException(status_code=401, detail="Login required for mine=true")

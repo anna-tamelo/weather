@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     WEATHERAPI_FORECAST_URL: str = "https://api.weatherapi.com/v1/forecast.json"
     OPENMETEO_FORECAST_URL: str = "https://api.open-meteo.com/v1/forecast"
     OPENMETEO_HISTORY_URL: str = "https://archive-api.open-meteo.com/v1/archive"
+    METNO_FORECAST_URL: str = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
+    SEVENTIMER_FORECAST_URL: str = "https://www.7timer.info/bin/api.pl"
 
     SCHEDULE_ENABLED: bool = True
     SCHEDULE_INTERVAL_HOURS: int = 2

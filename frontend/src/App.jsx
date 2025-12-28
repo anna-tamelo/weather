@@ -37,8 +37,11 @@ export default function App() {
   const [newPassword, setNewPassword] = useState("");
   const [profileLoading, setProfileLoading] = useState(false);
 
-  // feature toggles
+  // history filter
   const [myHistoryOnly, setMyHistoryOnly] = useState(false);
+
+  // email option
+  const [notifyEmail, setNotifyEmail] = useState(false);
 
   const CONTROL_WIDTH = 160;
   const CONTROL_HEIGHT = 40;
@@ -105,81 +108,6 @@ export default function App() {
       sources: Array.isArray(raw.sources) ? raw.sources : [],
       hasCalibrated: false,
     };
-  }
-
-  async function readErrorMessage(res) {
-    // Prefer JSON error bodies, but support plain text too.
-    const contentType = (res.headers.get("content-type") || "").toLowerCase();
-
-    let data = null;
-    let text = "";
-
-    try {
-      if (contentType.includes("application/json")) {
-        data = await res.json();
-      } else {
-        text = await res.text();
-      }
-    } catch {
-      // ignore parsing errors
-    }
-
-    // FastAPI validation error: { detail: [ { loc: [...], msg: "...", type: "..." }, ... ] }
-    if (data && Array.isArray(data.detail)) {
-      const items = data.detail;
-
-      const prettyField = (locArr) => {
-        if (!Array.isArray(locArr)) return "field";
-        // usually: ["body","password"] or ["query","lat"]
-        const parts = locArr.filter((p) => p !== "body" && p !== "query" && p !== "path" && p !== "header");
-        return parts.join(".") || "field";
-      };
-
-      // Special-case: password min length
-      for (const it of items) {
-        const field = prettyField(it.loc);
-        if (field.toLowerCase().includes("password") && it.type === "value_error.any_str.min_length") {
-          const min = it?.ctx?.limit_value ?? 6;
-          return `Password must be at least ${min} characters.`;
-        }
-      }
-
-      // Generic readable list
-      const lines = items.map((it) => `${prettyField(it.loc)}: ${it.msg}`).slice(0, 5);
-      return lines.join(" | ");
-    }
-
-    // FastAPI normal error: { detail: "..." }
-    if (data && typeof data.detail === "string") {
-      return data.detail;
-    }
-
-    // Some handlers return { message: "..." }
-    if (data && typeof data.message === "string") {
-      return data.message;
-    }
-
-    // If backend returns raw JSON as text (your screenshot shows a JSON string inside the message)
-    if (text) {
-      // Try parse JSON string
-      try {
-        const parsed = JSON.parse(text);
-        if (parsed && Array.isArray(parsed.detail)) {
-          // recurse-like handling
-          const lines = parsed.detail.map((it) => {
-            const loc = Array.isArray(it.loc) ? it.loc.filter((p) => p !== "body").join(".") : "field";
-            return `${loc}: ${it.msg}`;
-          });
-          return lines.join(" | ");
-        }
-        if (parsed && typeof parsed.detail === "string") return parsed.detail;
-      } catch {
-        // ignore
-      }
-      return text;
-    }
-
-    return `HTTP ${res.status}`;
   }
 
   const styles = useMemo(
@@ -274,6 +202,17 @@ export default function App() {
         borderRadius: 8,
         marginTop: 12,
         textAlign: "center",
+        whiteSpace: "pre-wrap",
+      },
+      warn: {
+        background: "#fffbeb",
+        border: "1px solid #f59e0b",
+        color: "#92400e",
+        padding: 10,
+        borderRadius: 8,
+        marginTop: 10,
+        textAlign: "center",
+        fontSize: 13,
       },
       sectionTitle: {
         margin: "14px 0 10px",
@@ -308,7 +247,7 @@ export default function App() {
       muted: { color: "#64748b", textAlign: "center" },
       checkboxRow: {
         display: "flex",
-        gap: 10,
+        gap: 12,
         alignItems: "center",
         justifyContent: "center",
         flexWrap: "wrap",
@@ -317,18 +256,57 @@ export default function App() {
       checkboxLabel: { display: "inline-flex", gap: 8, alignItems: "center", color: "#0f172a", fontSize: 14 },
       divider: { height: 1, background: "#e5e7eb", margin: "12px 0" },
       smallText: { fontSize: 13, color: "#475569", textAlign: "center" },
+      footer: { marginTop: 16, color: "#64748b", textAlign: "center", fontSize: 12 },
     }),
     []
   );
+
+  async function readErrorMessage(res) {
+    const contentType = (res.headers.get("content-type") || "").toLowerCase();
+    let data = null;
+    let text = "";
+
+    try {
+      if (contentType.includes("application/json")) data = await res.json();
+      else text = await res.text();
+    } catch {
+      // ignore
+    }
+
+    if (data && Array.isArray(data.detail)) {
+      const items = data.detail;
+
+      const prettyField = (locArr) => {
+        if (!Array.isArray(locArr)) return "field";
+        const parts = locArr.filter((p) => p !== "body" && p !== "query" && p !== "path" && p !== "header");
+        return parts.join(".") || "field";
+      };
+
+      for (const it of items) {
+        const field = prettyField(it.loc);
+        if (field.toLowerCase().includes("password") && it.type === "value_error.any_str.min_length") {
+          const min = it?.ctx?.limit_value ?? 6;
+          return `Password must be at least ${min} characters.`;
+        }
+      }
+
+      const lines = items.map((it) => `${prettyField(it.loc)}: ${it.msg}`).slice(0, 8);
+      return lines.join(" | ");
+    }
+
+    if (data && typeof data.detail === "string") return data.detail;
+    if (data && typeof data.message === "string") return data.message;
+
+    if (text) return text;
+    return `HTTP ${res.status}`;
+  }
 
   // --- API wrapper with optional Authorization header ---
   async function apiFetch(path, opts = {}) {
     const headers = { ...(opts.headers || {}) };
     if (token) headers.Authorization = `Bearer ${token}`;
-    // default content-type for json body
     if (opts.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
-    const res = await fetch(`${API_BASE_URL}${path}`, { ...opts, headers });
-    return res;
+    return fetch(`${API_BASE_URL}${path}`, { ...opts, headers });
   }
 
   // --- load current user when token exists ---
@@ -338,19 +316,17 @@ export default function App() {
     async function loadMe() {
       if (!token) {
         setMe(null);
-        setAuthError("");
         return;
       }
       try {
         const res = await apiFetch("/auth/me");
         if (!res.ok) {
-          // token invalid/expired -> clear
           localStorage.removeItem("auth_token");
           if (!ignore) {
             setToken("");
             setMe(null);
             setMyHistoryOnly(false);
-            setEmailMe(false);
+            setNotifyEmail(false);
           }
           return;
         }
@@ -382,10 +358,7 @@ export default function App() {
           ? { login: authLogin, password: authPassword }
           : { login: authLogin, email: authEmail, name: authName || null, password: authPassword };
 
-      const res = await apiFetch(path, {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
+      const res = await apiFetch(path, { method: "POST", body: JSON.stringify(payload) });
 
       if (!res.ok) {
         const msg = await readErrorMessage(res);
@@ -399,9 +372,12 @@ export default function App() {
       localStorage.setItem("auth_token", t);
       setToken(t);
       setAuthPassword("");
-      setAuthError("");
     } catch (e) {
-      setAuthError(`Auth error: ${e.message}`);
+      const hint =
+        e?.message === "Failed to fetch"
+          ? "Backend unreachable or blocked (check API_BASE_URL / CORS / backend container)."
+          : e.message;
+      setAuthError(`Auth error: ${hint}`);
     } finally {
       setAuthLoading(false);
     }
@@ -412,7 +388,7 @@ export default function App() {
     setToken("");
     setMe(null);
     setMyHistoryOnly(false);
-    setEmailMe(false);
+    setNotifyEmail(false);
     setAuthError("");
   }
 
@@ -425,16 +401,12 @@ export default function App() {
       if (profileName !== (me?.name || "")) payload.name = profileName;
       if (profileEmail && profileEmail !== (me?.email || "")) payload.email = profileEmail;
 
-      // change password only if newPassword filled
       if (newPassword) {
         payload.current_password = currentPassword;
         payload.new_password = newPassword;
       }
 
-      const res = await apiFetch("/auth/me", {
-        method: "PATCH",
-        body: JSON.stringify(payload),
-      });
+      const res = await apiFetch("/auth/me", { method: "PATCH", body: JSON.stringify(payload) });
 
       if (!res.ok) {
         const msg = await readErrorMessage(res);
@@ -460,6 +432,7 @@ export default function App() {
     setViewMode(null);
     setForecast(null);
     setComparison(null);
+
     try {
       const qs = new URLSearchParams({
         lat: String(lat),
@@ -467,8 +440,13 @@ export default function App() {
         days: String(days),
       });
 
+      if (notifyEmail) qs.set("notify_email", "true");
+
       const res = await apiFetch(`/forecast?${qs.toString()}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const msg = await readErrorMessage(res);
+        throw new Error(msg);
+      }
       setForecast(await res.json());
       setViewMode("forecast");
     } catch (e) {
@@ -485,6 +463,7 @@ export default function App() {
     setViewMode(null);
     setForecast(null);
     setComparison(null);
+
     try {
       const url = `${API_BASE_URL}/history?lat=${lat}&lon=${lon}&start=${start}&end=${end}`;
       const res = await fetch(url);
@@ -505,15 +484,16 @@ export default function App() {
     setComparison(null);
 
     try {
-      if (myHistoryOnly && !me) {
-        throw new Error("Login required for 'Only my history'");
-      }
+      if (myHistoryOnly && !me) throw new Error("Login required for 'Only my history'");
 
       const qs = new URLSearchParams({ lat: String(lat), lon: String(lon) });
       if (myHistoryOnly) qs.set("mine", "true");
 
       const res = await apiFetch(`/forecast-history?${qs.toString()}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const msg = await readErrorMessage(res);
+        throw new Error(msg);
+      }
 
       const rows = await res.json();
       setForecastHistory(Array.isArray(rows) ? rows : []);
@@ -531,6 +511,7 @@ export default function App() {
     setError("");
     setViewMode(null);
     setComparison(null);
+
     try {
       const qs = new URLSearchParams({
         lat: String(lat),
@@ -539,6 +520,7 @@ export default function App() {
       if (historyId != null) qs.set("history_id", String(historyId));
       if (start) qs.set("start", start);
       if (end) qs.set("end", end);
+
       const res = await fetch(`${API_BASE_URL}/compare?${qs.toString()}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
@@ -584,30 +566,35 @@ export default function App() {
 
   const normalized = normalizeForecastPayload(forecast);
 
+  // expected provider ids (lowercase) - align with backend `SourceForecast.source`
+  const expectedProviders = ["openmeteo", "weatherapi", "metno", "7timer"];
+  const missingProviders = useMemo(() => {
+    if (!normalized) return [];
+    const present = new Map(
+      (normalized.sources || []).map((s) => [
+        String(s.source || "").toLowerCase(),
+        Array.isArray(s.daily) && s.daily.length > 0,
+      ])
+    );
+    return expectedProviders.filter((p) => !present.get(p));
+  }, [normalized]);
+
   return (
     <div style={styles.page}>
       <div style={styles.container}>
         <h1 style={styles.header}>🌤️ Weather Forecast</h1>
 
-        {/* Auth card (optional) */}
+        {/* Auth card */}
         <div style={{ ...styles.card, marginBottom: 16 }}>
           <h3 style={{ ...styles.sectionTitle, marginTop: 0 }}>Account (optional)</h3>
 
           {!me ? (
             <>
               <div style={styles.checkboxRow}>
-                <button
-                  style={styles.tinyButton(authMode === "login")}
-                  onClick={() => setAuthMode("login")}
-                  type="button"
-                >
+                <button style={styles.tinyButton(authMode === "login")} onClick={() => setAuthMode("login")} type="button">
                   Login
                 </button>
-                <button
-                  style={styles.tinyButton(authMode === "register")}
-                  onClick={() => setAuthMode("register")}
-                  type="button"
-                >
+                <button style={styles.tinyButton(authMode === "register")} onClick={() => setAuthMode("register")} type="button">
                   Register
                 </button>
               </div>
@@ -616,34 +603,20 @@ export default function App() {
                 <div style={styles.row}>
                   <div>
                     <div style={styles.label}>Login</div>
-                    <input
-                      style={styles.inputWide}
-                      value={authLogin}
-                      onChange={(e) => setAuthLogin(e.target.value)}
-                      autoComplete="username"
-                    />
+                    <input style={styles.inputWide} value={authLogin} onChange={(e) => setAuthLogin(e.target.value)} autoComplete="username" />
                   </div>
 
                   {authMode === "register" && (
                     <div>
                       <div style={styles.label}>Email</div>
-                      <input
-                        style={styles.inputWide}
-                        value={authEmail}
-                        onChange={(e) => setAuthEmail(e.target.value)}
-                        autoComplete="email"
-                      />
+                      <input style={styles.inputWide} value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} autoComplete="email" />
                     </div>
                   )}
 
                   {authMode === "register" && (
                     <div>
                       <div style={styles.label}>Name (optional)</div>
-                      <input
-                        style={styles.inputWide}
-                        value={authName}
-                        onChange={(e) => setAuthName(e.target.value)}
-                      />
+                      <input style={styles.inputWide} value={authName} onChange={(e) => setAuthName(e.target.value)} />
                     </div>
                   )}
 
@@ -659,16 +632,12 @@ export default function App() {
                   </div>
                 </div>
 
-                <button
-                  style={styles.button("#0ea5e9", authLoading, 220)}
-                  onClick={submitAuth}
-                  disabled={authLoading}
-                >
+                <button style={styles.button("#0ea5e9", authLoading, 220)} onClick={submitAuth} disabled={authLoading}>
                   {authLoading ? "Working…" : authMode === "login" ? "Login" : "Register"}
                 </button>
 
                 <div style={styles.smallText}>
-                  If you stay anonymous: the app works as before, but you cannot filter history by user or email forecasts.
+                  Anonymous usage still works. Login is used for per-user forecast history filtering and email.
                 </div>
               </div>
             </>
@@ -684,59 +653,31 @@ export default function App() {
                 <div style={styles.row}>
                   <div>
                     <div style={styles.label}>Name</div>
-                    <input
-                      style={styles.inputWide}
-                      value={profileName}
-                      onChange={(e) => setProfileName(e.target.value)}
-                    />
+                    <input style={styles.inputWide} value={profileName} onChange={(e) => setProfileName(e.target.value)} />
                   </div>
                   <div>
                     <div style={styles.label}>Email</div>
-                    <input
-                      style={styles.inputWide}
-                      value={profileEmail}
-                      onChange={(e) => setProfileEmail(e.target.value)}
-                    />
+                    <input style={styles.inputWide} value={profileEmail} onChange={(e) => setProfileEmail(e.target.value)} />
                   </div>
                 </div>
 
                 <div style={styles.row}>
                   <div>
                     <div style={styles.label}>Current password (only if changing password)</div>
-                    <input
-                      style={styles.inputWide}
-                      type="password"
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      autoComplete="current-password"
-                    />
+                    <input style={styles.inputWide} type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} autoComplete="current-password" />
                   </div>
                   <div>
                     <div style={styles.label}>New password</div>
-                    <input
-                      style={styles.inputWide}
-                      type="password"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      autoComplete="new-password"
-                    />
+                    <input style={styles.inputWide} type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" />
                   </div>
                 </div>
 
                 <div style={styles.row}>
-                  <button
-                    style={styles.button("#10b981", profileLoading, 220)}
-                    onClick={updateProfile}
-                    disabled={profileLoading}
-                  >
+                  <button style={styles.button("#10b981", profileLoading, 220)} onClick={updateProfile} disabled={profileLoading}>
                     {profileLoading ? "Saving…" : "Save changes"}
                   </button>
 
-                  <button
-                    style={styles.button("#ef4444", false, 220)}
-                    onClick={logout}
-                    type="button"
-                  >
+                  <button style={styles.button("#ef4444", false, 220)} onClick={logout} type="button">
                     Logout
                   </button>
                 </div>
@@ -753,21 +694,11 @@ export default function App() {
             <div className="row" style={styles.row}>
               <div>
                 <div style={styles.label}>Latitude</div>
-                <input
-                  style={styles.input}
-                  inputMode="decimal"
-                  value={lat}
-                  onChange={(e) => setLat(parseFloat(e.target.value || "0"))}
-                />
+                <input style={styles.input} inputMode="decimal" value={lat} onChange={(e) => setLat(parseFloat(e.target.value || "0"))} />
               </div>
               <div>
                 <div style={styles.label}>Longitude</div>
-                <input
-                  style={styles.input}
-                  inputMode="decimal"
-                  value={lon}
-                  onChange={(e) => setLon(parseFloat(e.target.value || "0"))}
-                />
+                <input style={styles.input} inputMode="decimal" value={lon} onChange={(e) => setLon(parseFloat(e.target.value || "0"))} />
               </div>
             </div>
           </div>
@@ -782,18 +713,26 @@ export default function App() {
                   min={1}
                   max={7}
                   value={days}
-                  onChange={(e) =>
-                    setDays(Math.min(7, Math.max(1, parseInt(e.target.value || "1", 10))))
-                  }
+                  onChange={(e) => setDays(Math.min(7, Math.max(1, parseInt(e.target.value || "1", 10))))}
                 />
               </div>
-              <button
-                style={styles.button("#0ea5e9", loading)}
-                onClick={fetchForecast}
-                disabled={loading}
-              >
+
+              <button style={styles.button("#0ea5e9", loading)} onClick={fetchForecast} disabled={loading}>
                 {loading ? "Loading…" : "Get Forecast"}
               </button>
+            </div>
+
+            <div style={styles.checkboxRow}>
+              <label style={styles.checkboxLabel}>
+                <input
+                  type="checkbox"
+                  checked={notifyEmail}
+                  onChange={(e) => setNotifyEmail(e.target.checked)}
+                  disabled={!me}
+                />
+                Email this forecast
+              </label>
+              {!me && <div style={styles.smallText}>Login required.</div>}
             </div>
           </div>
 
@@ -801,21 +740,11 @@ export default function App() {
             <div className="row" style={styles.row}>
               <div>
                 <div style={styles.label}>Start date</div>
-                <input
-                  style={styles.input}
-                  type="date"
-                  value={start}
-                  onChange={(e) => setStart(e.target.value)}
-                />
+                <input style={styles.input} type="date" value={start} onChange={(e) => setStart(e.target.value)} />
               </div>
               <div>
                 <div style={styles.label}>End date</div>
-                <input
-                  style={styles.input}
-                  type="date"
-                  value={end}
-                  onChange={(e) => setEnd(e.target.value)}
-                />
+                <input style={styles.input} type="date" value={end} onChange={(e) => setEnd(e.target.value)} />
               </div>
               <button
                 style={styles.button("#10b981", loading || !start || !end)}
@@ -828,11 +757,7 @@ export default function App() {
           </div>
 
           <div style={{ ...styles.group, marginBottom: 0 }}>
-            <button
-              style={styles.button("#0ea5e9", loading)}
-              onClick={loadForecastHistory}
-              disabled={loading}
-            >
+            <button style={styles.button("#0ea5e9", loading)} onClick={loadForecastHistory} disabled={loading}>
               {loading ? "Loading…" : "View Forecast History"}
             </button>
 
@@ -846,7 +771,7 @@ export default function App() {
                 />
                 Only my history
               </label>
-              {!me && <div style={styles.smallText}>Login required to enable this filter.</div>}
+              {!me && <div style={styles.smallText}>Login required.</div>}
             </div>
           </div>
 
@@ -862,23 +787,22 @@ export default function App() {
                 {Number(normalized.lon).toFixed(2)})
               </h3>
 
-              {/* Calibrated first (if present) */}
-              {normalized.hasCalibrated && (
-                <ForecastSection
-                  title="calibrated"
-                  daily={normalized.calibrated}
-                  rowKeyPrefix={`${viewMode}-calibrated`}
-                />
+              {missingProviders.length > 0 && (
+                <div style={styles.warn}>
+                  Some providers returned no data: {missingProviders.join(", ")}.
+                </div>
               )}
 
-              {/* Base ensemble (always show if present) */}
+              {normalized.hasCalibrated && (
+                <ForecastSection title="calibrated" daily={normalized.calibrated} rowKeyPrefix={`${viewMode}-calibrated`} />
+              )}
+
               <ForecastSection
                 title={normalized.hasCalibrated ? "ensemble (base)" : "ensemble"}
                 daily={normalized.ensemble}
                 rowKeyPrefix={`${viewMode}-ensemble`}
               />
 
-              {/* Sources */}
               {Array.isArray(normalized.sources) && normalized.sources.length > 0 && (
                 <div style={{ marginTop: 14 }}>
                   <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 6, textAlign: "center" }}>
@@ -1012,26 +936,6 @@ export default function App() {
                                                 rowKeyPrefix={`${r.id}-${src.source || idx}`}
                                               />
                                             ))}
-
-                                          {!saved.hasCalibrated &&
-                                            (!saved.ensemble || saved.ensemble.length === 0) &&
-                                            (!saved.sources || saved.sources.length === 0) && (
-                                              <pre
-                                                style={{
-                                                  marginTop: 10,
-                                                  padding: 12,
-                                                  background: "#fff",
-                                                  border: "1px solid #e5e7eb",
-                                                  borderRadius: 8,
-                                                  fontFamily:
-                                                    "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-                                                  fontSize: 13,
-                                                  overflowX: "auto",
-                                                }}
-                                              >
-                                                {JSON.stringify(savedRaw, null, 2)}
-                                              </pre>
-                                            )}
                                         </div>
                                       );
                                     })()}
@@ -1050,7 +954,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Compare view unchanged */}
+        {/* Compare view */}
         {viewMode === "compare" && comparison && (
           <div style={{ marginTop: 16 }}>
             <div style={styles.card}>
@@ -1062,25 +966,6 @@ export default function App() {
                   Saved forecast: {new Date(comparison.history_timestamp).toLocaleString()}
                 </div>
               )}
-
-              <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginBottom: 12 }}>
-                <div style={{ padding: 10, border: "1px solid #e5e7eb", borderRadius: 8, minWidth: 180, textAlign: "center" }}>
-                  <div style={{ fontSize: 12, color: "#64748b" }}>MAE Tmin (°C)</div>
-                  <div style={{ fontSize: 18, fontWeight: 700 }}>{Number(comparison.metrics.mae_temp_min || 0).toFixed(2)}</div>
-                </div>
-                <div style={{ padding: 10, border: "1px solid #e5e7eb", borderRadius: 8, minWidth: 180, textAlign: "center" }}>
-                  <div style={{ fontSize: 12, color: "#64748b" }}>MAE Tmax (°C)</div>
-                  <div style={{ fontSize: 18, fontWeight: 700 }}>{Number(comparison.metrics.mae_temp_max || 0).toFixed(2)}</div>
-                </div>
-                <div style={{ padding: 10, border: "1px solid #e5e7eb", borderRadius: 8, minWidth: 180, textAlign: "center" }}>
-                  <div style={{ fontSize: 12, color: "#64748b" }}>MAE Precip (mm)</div>
-                  <div style={{ fontSize: 18, fontWeight: 700 }}>{Number(comparison.metrics.mae_precipitation_sum || 0).toFixed(2)}</div>
-                </div>
-                <div style={{ padding: 10, border: "1px solid #e5e7eb", borderRadius: 8, minWidth: 180, textAlign: "center" }}>
-                  <div style={{ fontSize: 12, color: "#64748b" }}>Days compared</div>
-                  <div style={{ fontSize: 18, fontWeight: 700 }}>{comparison.metrics.count}</div>
-                </div>
-              </div>
 
               <div style={styles.tableWrap}>
                 <table style={styles.table}>
@@ -1120,6 +1005,9 @@ export default function App() {
           </div>
         )}
 
+        <div style={styles.footer}>
+          Data sources: Open-Meteo, WeatherAPI.com, MET Norway (api.met.no), 7Timer!.
+        </div>
       </div>
     </div>
   );
