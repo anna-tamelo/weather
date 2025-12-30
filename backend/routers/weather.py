@@ -77,7 +77,7 @@ async def forecast_calibrated(
 
         body = (
             f"Forecast for lat={lat}, lon={lon}, days={days}\n\n"
-            f"{result.model_dump_json(indent=2)}"
+            f"{result.json(indent=2)}"
         )
         background_tasks.add_task(send_email, user["email"], "Your weather forecast", body)
 

@@ -65,6 +65,13 @@ npm run dev
 
 Frontend should now be available at `http://localhost:5173`, backend at `http://localhost:8000` (or whichever port is configured).
 
+#### Tests
+For the tests run command (linux):
+```bash
+cd backend
+PYTHONNOUSERSITE=1 python -m pytest -q
+```
+
 ---
 
 ### 2. Docker Compose (run backend and frontend together)
