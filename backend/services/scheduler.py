@@ -3,12 +3,15 @@ import logging
 from typing import List, Tuple
 
 from config import settings
-from schemas.weather import EnsembleForecast
+from schemas.weather import EnsembleForecast, CalibratedForecast, CalibratedDaily
 from services.ensemble import build_ensemble
 from services.open_meteo import fetch_open_meteo
 from services.weatherapi import fetch_weatherapi
 from services.supabase import save_forecast
 from services.notifications_dispatcher import notify_event
+from services.metno import fetch_metno
+from services.seventimer import fetch_7timer
+from services.calibration import calibrate_forecast
 
 logger = logging.getLogger("scheduler")
 
@@ -52,6 +55,8 @@ async def _run_once():
             results = await asyncio.gather(
                 fetch_open_meteo(lat, lon, days),
                 fetch_weatherapi(lat, lon, days),
+                fetch_metno(lat, lon, days),
+                fetch_7timer(lat, lon, days),
                 return_exceptions=True,
             )
             # Filter out exceptions and log them
@@ -62,15 +67,37 @@ async def _run_once():
                 else:
                     cleaned.append(r)
 
+            if not cleaned:
+                logger.warning(f"No upstream results for lat={lat}, lon={lon}; skipping.")
+                continue
+
             ensemble = await build_ensemble(cleaned, days)
-            result = EnsembleForecast(
+            base = EnsembleForecast(
                 lat=lat,
                 lon=lon,
                 days=len(ensemble),
                 sources=cleaned,
                 ensemble=ensemble,
             )
-            await save_forecast(lat, lon, days, result)
+            
+            # Match /forecast endpoint behavior: calibrate + save CalibratedForecast
+            try:
+                payload = base.dict()
+                calibrated_rows = calibrate_forecast(payload)
+                calibrated = CalibratedForecast(
+                    lat=lat,
+                    lon=lon,
+                    days=len(calibrated_rows),
+                    calibrated=[CalibratedDaily(**row) for row in calibrated_rows],
+                    base=base,
+                )
+                await save_forecast(lat, lon, days, calibrated)
+            except Exception as exc:  # noqa: BLE001
+                # Scheduler should be resilient: log and still save the uncalibrated base.
+                logger.exception(
+                    f"Calibration failed for lat={lat}, lon={lon}; saving base forecast instead: {exc}"
+                )
+                await save_forecast(lat, lon, days, base)
         except Exception as exc:  # noqa: BLE001
             logger.exception(f"Scheduler error for lat={lat}, lon={lon}: {exc}")
 
