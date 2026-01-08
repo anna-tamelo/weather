@@ -8,8 +8,15 @@ from services.calibration import load_models
 from routers.notifications import router as notifications_router
 from routers.scheduler import router as scheduler_router
 
+from contextlib import asynccontextmanager
 
-app = FastAPI(title="Weather Ensemble Prototype")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    load_models()
+    yield
+
+
+app = FastAPI(title="Weather Ensemble Prototype", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
