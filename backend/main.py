@@ -7,6 +7,7 @@ from services.scheduler import start_scheduler, stop_scheduler
 from services.calibration import load_models
 from routers.notifications import router as notifications_router
 from routers.scheduler import router as scheduler_router
+from routers.settings import router as settings_router
 
 from contextlib import asynccontextmanager
 
@@ -42,6 +43,7 @@ async def _shutdown():
 
 app.include_router(notifications_router)
 app.include_router(scheduler_router)
+app.include_router(settings_router)
 
 
 if __name__ == "__main__":

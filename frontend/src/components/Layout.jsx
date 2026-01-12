@@ -35,6 +35,7 @@ export default function Layout() {
             {me ? (
               <>
                 <Link to="/account" style={linkStyle(loc.pathname === "/account")}>Account</Link>
+                <Link to="/settings" style={linkStyle(loc.pathname === "/settings")}>Settings</Link>
                 <button
                   type="button"
                   onClick={() => logout()}

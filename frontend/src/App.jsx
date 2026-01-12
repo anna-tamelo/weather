@@ -6,6 +6,7 @@ import ForecastPage from "./pages/Forecast";
 import LoginPage from "./pages/Login";
 import RegisterPage from "./pages/Register";
 import AccountPage from "./pages/Account";
+import SettingsPage from "./pages/Settings";
 
 export default function App() {
   return (
@@ -15,6 +16,7 @@ export default function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/account" element={<AccountPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
