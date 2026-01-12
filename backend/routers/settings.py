@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from routers.auth import get_current_user_required
 from services.notification_settings_store import (
     get_notification_settings,
-    update_notification_settings,
+    upsert_notification_settings,
 )
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -67,11 +67,12 @@ async def update_my_notification_settings(
         patch["location_lat"] = req.location.lat
         patch["location_lon"] = req.location.lon
 
-    row = await update_notification_settings(user["id"], patch)
-    if not row:
+    try:
+        row = await upsert_notification_settings(user["id"], patch)
+    except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to update notification settings",
+            detail=str(e),
         )
 
     return NotificationSettingsResponse(

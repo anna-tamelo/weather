@@ -49,25 +49,27 @@ async def get_notification_settings(user_id: str) -> Optional[Dict[str, Any]]:
     return rows[0] if rows else None
 
 
-async def update_notification_settings(user_id: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    await ensure_notification_settings(user_id)
-    patch = {k: v for k, v in (patch or {}).items() if k != "user_id"}
+async def upsert_notification_settings(user_id: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    payload = {"user_id": user_id, **(patch or {})}
+    payload["user_id"] = user_id
 
     resp = await _request(
-        "PATCH",
+        "POST",
         "notification_settings",
-        params={"user_id": f"eq.{user_id}"},
-        json_body=patch,
-        prefer_return="representation",
+        params=None,
+        json_body=payload,
+        prefer_return="representation, resolution=merge-duplicates",
     )
-    if resp.status_code not in (200, 204):
+
+    if resp.status_code not in (200, 201):
+        raise RuntimeError("UPSERT failed:", resp.status_code, resp.text)
         return None
 
-    try:
-        rows = resp.json() or []
-        return rows[0] if rows else await get_notification_settings(user_id)
-    except Exception:
-        return await get_notification_settings(user_id)
+    rows = resp.json() or []
+    if not rows:
+        raise RuntimeError("Supabase upsert returned empty body", resp.status_code, resp.text)
+    return rows[0]
+
 
 
 
