@@ -6,7 +6,10 @@ import { readErrorMessage } from "../lib/http";
 
 const PRESETS = [
   { label: "Warsaw", lat: 52.2297, lon: 21.0122 },
-  ,
+  { label: "Singapore", lat: 1.3521, lon: 103.8198 },
+  { label: "Riyadh", lat: 24.7136, lon: 46.6753 },
+  { label: "Longyearbyen", lat: 78.2233, lon: 15.6469 },
+  { label: "Ushuaia", lat: -54.8019, lon: -68.3030 },
 ];
 
 export default function SettingsPage() {
