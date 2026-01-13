@@ -8,10 +8,10 @@ from services.ensemble import build_ensemble
 from services.open_meteo import fetch_open_meteo
 from services.weatherapi import fetch_weatherapi
 from services.supabase import save_forecast
-from services.notifications_dispatcher import notify_event
 from services.metno import fetch_metno
 from services.seventimer import fetch_7timer
 from services.calibration import calibrate_forecast
+from services.notifications_dispatcher import send_due_notifications
 
 logger = logging.getLogger("scheduler")
 
@@ -37,10 +37,10 @@ def _parse_locations_csv(csv_value: str) -> List[Tuple[float, float]]:
 def _get_locations_default() -> List[Tuple[float, float]]:
     return [
         (52.2297, 21.0122),  # Warsaw
-        (50.0647, 19.9450),  # Krakow
-        (54.3520, 18.6466),  # Gdansk
-        (51.1079, 17.0385),  # Wroclaw
-        (52.4064, 16.9252),  # Poznan
+        (1.3521, 103.8198),  # Singapore
+        (24.7136, 46.6753),  # Riyadh
+        (78.2233, 15.6469),  # Longyearbyen
+        (-54.9019, -68.3030),  # Ushuaia
     ]
 
 
@@ -101,25 +101,19 @@ async def _run_once():
         except Exception as exc:  # noqa: BLE001
             logger.exception(f"Scheduler error for lat={lat}, lon={lon}: {exc}")
 
-    summary = (
-        f"Scheduler run finished \n"
-        f"Locations: {len(locations)}\n"
-        f"Days: {days}\n"
-        f"Interval: {settings.SCHEDULE_INTERVAL_HOURS}h\n"
-    )
-    await notify_event(
-        event="forecast_updated",
-        subject="Weather Forecasts Updated",
-        body=summary,
-    )
 
 
 async def _loop():
     interval_hours = max(1, settings.SCHEDULE_INTERVAL_HOURS)
     interval_seconds = interval_hours * 3600
+
     logger.info(f"Scheduler started: interval={interval_hours}h")
     while True:
         await _run_once()
+        try:
+            await send_due_notifications()
+        except Exception as e:
+            logger.exception(f"Notification digest failed: {e}")
         await asyncio.sleep(interval_seconds)
 
 

@@ -5,7 +5,6 @@ from routers.weather import router as weather_router
 from routers.auth import router as auth_router
 from services.scheduler import start_scheduler, stop_scheduler
 from services.calibration import load_models
-from routers.notifications import router as notifications_router
 from routers.scheduler import router as scheduler_router
 from routers.settings import router as settings_router
 
@@ -41,9 +40,13 @@ async def _startup():
 async def _shutdown():
     await stop_scheduler()
 
-app.include_router(notifications_router)
 app.include_router(scheduler_router)
 app.include_router(settings_router)
+
+for r in app.router.routes:
+    if getattr(r, "methods", None) and getattr(r, "path", None):
+        if "settings" in r.path:
+            print("ROUTE:", r.methods, r.path)
 
 
 if __name__ == "__main__":

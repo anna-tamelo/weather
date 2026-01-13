@@ -1,4 +1,5 @@
 from typing import List, Any, Dict, Optional
+from datetime import datetime, timezone
 
 from services.supabase import _request, get_user_by_id
 
@@ -63,7 +64,6 @@ async def upsert_notification_settings(user_id: str, patch: Dict[str, Any]) -> O
 
     if resp.status_code not in (200, 201):
         raise RuntimeError("UPSERT failed:", resp.status_code, resp.text)
-        return None
 
     rows = resp.json() or []
     if not rows:
@@ -101,3 +101,29 @@ async def get_emails_for_event(event: str) -> List[str]:
     rows2 = resp2.json() or []
     emails = [r["email"] for r in rows2 if r.get("email")]
     return sorted(set(emails))
+
+async def list_settings_for_event(event: str) -> List[Dict[str, Any]]:
+
+    params = {
+        "select": "user_id,email_enabled,events,cadence,location_label,location_lat,location_lon,last_sent_at",
+        "email_enabled": "eq.true",
+        "events": f'cs.["{event}"]',
+    }
+    resp = await _request("GET", "notification_settings", params=params)
+    if resp.status_code != 200:
+        return []
+    return resp.json() or []
+
+
+async def mark_notification_sent(user_id: str, sent_at: Optional[datetime] = None) -> bool:
+    if sent_at is None:
+        sent_at = datetime.now(timezone.utc)
+
+    resp = await _request(
+        "PATCH",
+        "notification_settings",
+        params={"user_id": f"eq.{user_id}"},
+        json_body={"last_sent_at": sent_at.isoformat()},
+        prefer_return="minimal",
+    )
+    return resp.status_code in (200, 204)

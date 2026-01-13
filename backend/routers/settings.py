@@ -8,6 +8,7 @@ from services.notification_settings_store import (
     get_notification_settings,
     upsert_notification_settings,
 )
+from services.notifications_dispatcher import send_due_notifications
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
