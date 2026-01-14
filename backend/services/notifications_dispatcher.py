@@ -53,23 +53,62 @@ async def _get_emails_map(user_ids: List[str]) -> Dict[str, str]:
     rows = resp.json() or []
     return {r["id"]: r["email"] for r in rows if r.get("id") and r.get("email")}
 
+def _fmt(x: Any, ndigits: int = 1) -> str:
+    try:
+        return f"{float(x):.{ndigits}f}"
+    except Exception:
+        return str(x)
+
 
 def _format_email(location_label: str, forecast: Dict[str, Any]) -> tuple[str, str]:
     subject = f"Weather update: {location_label}"
+    lines: List[str] = [f"Weather update for: {location_label}", ""]
 
-    lines = [f"Weather update for {location_label}", ""]
-    days = forecast.get("calibrated") or []
+    if not isinstance(forecast, dict):
+        lines.append("(No forecast data available.)")
+        return subject, "\n".join(lines)
 
-    for d in days[:3]:
-        date = d.get("date", "unknown date")
-        tmin = d.get("t_min")
-        tmax = d.get("t_max")
-        pr = d.get("precipitation")
-        wind = d.get("wind_speed")
-        lines.append(f"{date}: min {tmin}°C, max {tmax}°C, precip {pr} mm, wind {wind} m/s")
+    calibrated = forecast.get("calibrated")
+    if isinstance(calibrated, list) and calibrated:
+        lines.append("Forecast (calibrated):")
+        for d in calibrated[:7]:
+            date = d.get("date", "unknown")
+            tmin = d.get("tmin_calibrated")
+            tmax = d.get("tmax_calibrated")
+            pr = d.get("prec_calibrated")
+            lines.append(
+                f"{date}: min {_fmt(tmin)}°C, max {_fmt(tmax)}°C, precip {_fmt(pr)} mm"
+            )
+        return subject, "\n".join(lines)
 
-    lines.append("")
-    lines.append("You can change notification settings in the Settings page.")
+    base = forecast.get("base") if isinstance(forecast.get("base"), dict) else None
+    ensemble = (base or {}).get("ensemble")
+    if isinstance(ensemble, list) and ensemble:
+        lines.append("Forecast (ensemble):")
+        for d in ensemble[:7]:
+            date = d.get("date", "unknown")
+            tmin = d.get("temp_min")
+            tmax = d.get("temp_max")
+            pr = d.get("precipitation_sum")
+            lines.append(
+                f"{date}: min {_fmt(tmin)}°C, max {_fmt(tmax)}°C, precip {_fmt(pr)} mm"
+            )
+        return subject, "\n".join(lines)
+
+    ensemble2 = forecast.get("ensemble")
+    if isinstance(ensemble2, list) and ensemble2:
+        lines.append("Forecast (ensemble):")
+        for d in ensemble2[:7]:
+            date = d.get("date", "unknown")
+            tmin = d.get("temp_min")
+            tmax = d.get("temp_max")
+            pr = d.get("precipitation_sum")
+            lines.append(
+                f"{date}: min {_fmt(tmin)}°C, max {_fmt(tmax)}°C, precip {_fmt(pr)} mm"
+            )
+        return subject, "\n".join(lines)
+
+    lines.append("(No forecast data available.)")
     return subject, "\n".join(lines)
 
 
