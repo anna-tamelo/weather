@@ -75,9 +75,15 @@ async def forecast_calibrated(
         if not user or not user.get("email"):
             raise HTTPException(status_code=401, detail="Login required for notify_email=true")
 
+        try:
+            pretty = result.model_dump_json(indent=2)  # pydantic v2
+        except AttributeError:
+            pretty = result.json(indent=2)  # pydantic v1
+
+
         body = (
             f"Forecast for lat={lat}, lon={lon}, days={days}\n\n"
-            f"{result.model_dump_json(indent=2)}"
+            f"{pretty}"
         )
         background_tasks.add_task(send_email, user["email"], "Your weather forecast", body)
 

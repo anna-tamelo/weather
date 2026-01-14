@@ -278,18 +278,6 @@ export default function ForecastPage() {
           </button>
         </div>
 
-        <div style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "center", flexWrap: "wrap" }}>
-          <label style={{ display: "inline-flex", gap: 8, alignItems: "center", color: "#0f172a", fontSize: 14 }}>
-            <input
-              type="checkbox"
-              checked={notifyEmail}
-              onChange={(e) => setNotifyEmail(e.target.checked)}
-              disabled={!me}
-            />
-            Email this forecast
-          </label>
-          {!me && <div style={{ fontSize: 12, color: "#64748b" }}>Login required.</div>}
-        </div>
 
         <div style={{ height: 1, background: "#e5e7eb", width: "100%" }} />
 
