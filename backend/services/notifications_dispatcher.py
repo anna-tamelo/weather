@@ -154,3 +154,32 @@ async def send_due_notifications() -> Dict[str, Any]:
             failed += 1
 
     return {"status": "ok", "sent": sent, "failed": failed}
+
+
+async def notify_event(event: str, subject: str, body: str) -> Dict[str, Any]:
+    """
+    Manually trigger an event notification to all subscribers.
+    Useful for testing.
+    """
+    rows = await list_settings_for_event(event)
+    if not rows:
+        return {"status": "no recipients", "count": 0}
+
+    user_ids = [r["user_id"] for r in rows]
+    emails_map = await _get_emails_map(user_ids)
+
+    sent = 0
+    failed = 0
+    
+    for uid, email in emails_map.items():
+        if not email:
+            failed += 1
+            continue
+        try:
+            await send_email(subject=subject, body=body, to_emails=[email])
+            sent += 1
+        except Exception as e:
+            logger.exception("Failed to notify user_id=%s via notify_event: %s", uid, e)
+            failed += 1
+            
+    return {"status": "ok", "sent": sent, "failed": failed}

@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     SCHEDULE_INTERVAL_HOURS: int = 2
     FORECAST_DAYS: int = 3
     LOCATIONS_CSV: str = ""
+    NOTIFICATIONS_ENABLED: bool = True
 
     class Config:
         env_file = ".env"

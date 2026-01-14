@@ -56,6 +56,12 @@ pip install -r requirements.txt
 python -m main  # Starts uvicorn via __main__ for local dev
 ```
 
+#### Tests
+```bash
+cd backend
+PYTHONNOUSERSITE=1 python -m pytest -q
+```
+
 #### Frontend
 ```bash
 cd frontend

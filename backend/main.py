@@ -42,6 +42,8 @@ async def _shutdown():
 
 app.include_router(scheduler_router)
 app.include_router(settings_router)
+from routers.notifications import router as notifications_router
+app.include_router(notifications_router)
 
 for r in app.router.routes:
     if getattr(r, "methods", None) and getattr(r, "path", None):
