@@ -1,6 +1,8 @@
 import logging
 from datetime import datetime, timedelta, timezone
+from datetime import date as _date
 from typing import Any, Dict, List, Optional
+from zoneinfo import ZoneInfo
 
 from config import settings
 from services.notification_settings_store import list_settings_for_event, mark_notification_sent
@@ -10,6 +12,17 @@ from services.notifications_email import send_email
 from services.user_location_forecast import get_or_compute_forecast_for_location
 
 logger = logging.getLogger("notification_dispatcher")
+
+_models_loaded = False
+
+def _ensure_calibration_models_loaded() -> None:
+    global _models_loaded
+    if _models_loaded:
+        return
+
+    from services.calibration import load_models  # local import to avoid import cycles
+    load_models()
+    _models_loaded = True
 
 
 def _parse_dt(x: Optional[str]) -> Optional[datetime]:
@@ -59,6 +72,38 @@ def _fmt(x: Any, ndigits: int = 1) -> str:
     except Exception:
         return str(x)
 
+def _future_days(days: List[Dict[str, Any]], limit: int=3) -> List[Dict[str, Any]]:
+    if not isinstance(days, list) or not days:
+        return []
+    today = datetime.now(timezone.utc).date()
+
+    def parse_day(v) -> Optional[_date]:
+        v = d.get("date")
+        if v is None:
+            return None
+        if isinstance(v, _date) and not isinstance(v, datetime):
+            return v
+        if isinstance(v, datetime):
+            return v.date()
+        try:
+            s = str(v)
+            s10 = s[:10]
+            return _date.fromisoformat(s10)
+        except Exception:
+            return None
+
+    parsed = []
+    for d in days:
+        if not isinstance(d, dict):
+            continue
+        dt = parse_day(d.get("date"))
+        if dt is not None:
+            parsed.append((dt, d))
+
+
+    parsed.sort(key=lambda x: x[0])
+    future = [d for dt, d in parsed if dt >= today]
+    return future[:limit]
 
 def _format_email(location_label: str, forecast: Dict[str, Any]) -> tuple[str, str]:
     subject = f"Weather update: {location_label}"
@@ -69,9 +114,13 @@ def _format_email(location_label: str, forecast: Dict[str, Any]) -> tuple[str, s
         return subject, "\n".join(lines)
 
     calibrated = forecast.get("calibrated")
+    days_for_email = _future_days(calibrated, limit=3)
     if isinstance(calibrated, list) and calibrated:
+        if not days_for_email:
+            lines.append("(No forecast data available.)")
+            return subject, "\n".join(lines)
         lines.append("Forecast (calibrated):")
-        for d in calibrated[:7]:
+        for d in _future_days(calibrated, limit=3):
             date = d.get("date", "unknown")
             tmin = d.get("tmin_calibrated")
             tmax = d.get("tmax_calibrated")
@@ -83,9 +132,13 @@ def _format_email(location_label: str, forecast: Dict[str, Any]) -> tuple[str, s
 
     base = forecast.get("base") if isinstance(forecast.get("base"), dict) else None
     ensemble = (base or {}).get("ensemble")
+    days_for_email = _future_days(ensemble, limit=3)
     if isinstance(ensemble, list) and ensemble:
+        if not days_for_email:
+            lines.append("(No forecast data available.)")
+            return subject, "\n".join(lines)
         lines.append("Forecast (ensemble):")
-        for d in ensemble[:7]:
+        for d in _future_days(ensemble, limit=3):
             date = d.get("date", "unknown")
             tmin = d.get("temp_min")
             tmax = d.get("temp_max")
@@ -96,9 +149,13 @@ def _format_email(location_label: str, forecast: Dict[str, Any]) -> tuple[str, s
         return subject, "\n".join(lines)
 
     ensemble2 = forecast.get("ensemble")
+    days_for_email = _future_days(ensemble2, limit=3)
     if isinstance(ensemble2, list) and ensemble2:
+        if not days_for_email:
+            lines.append("(No forecast data available.)")
+            return subject, "\n".join(lines)
         lines.append("Forecast (ensemble):")
-        for d in ensemble2[:7]:
+        for d in _future_days(ensemble2, limit=3):
             date = d.get("date", "unknown")
             tmin = d.get("temp_min")
             tmax = d.get("temp_max")
@@ -115,6 +172,12 @@ def _format_email(location_label: str, forecast: Dict[str, Any]) -> tuple[str, s
 async def send_due_notifications() -> Dict[str, Any]:
     if str(getattr(settings, "NOTIFICATIONS_ENABLED", "true")).lower() in ("0", "false", "no", "off"):
         return {"status": "disabled"}
+
+    try:
+        _ensure_calibration_models_loaded()
+    except Exception as e:
+        logger.exception("Calibration models not loaded: %s", e)
+        return {"status": "error", "sent": 0, "failed": 0, "message": "Calibration models not loaded"}
 
     now = datetime.now(timezone.utc)
 
