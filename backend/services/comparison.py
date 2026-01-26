@@ -19,12 +19,23 @@ def _parse_saved_forecast(raw_entry: dict) -> Tuple[Optional[str], Optional[List
     Extract timestamp and daily forecast list from a Supabase history row.
     The row is expected to contain:
       - "timestamp": ISO string (created at) – optional but typical in Supabase
-      - "raw_response": object compatible with EnsembleForecast
+      - "raw_response": object compatible with EnsembleForecast or CalibratedForecast
     """
     timestamp = raw_entry.get("timestamp")
     payload = raw_entry.get("raw_response")
     if not isinstance(payload, dict):
         return timestamp, None
+    
+    # Try CalibratedForecast structure first (has "base" with "ensemble")
+    base = payload.get("base")
+    if isinstance(base, dict):
+        try:
+            ef = EnsembleForecast.parse_obj(base)
+            return timestamp, ef.ensemble
+        except Exception:
+            pass
+    
+    # Try direct EnsembleForecast structure
     try:
         ef = EnsembleForecast.parse_obj(payload)
         return timestamp, ef.ensemble

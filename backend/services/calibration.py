@@ -51,6 +51,8 @@ def _find_source_daily(sources: List[Dict], name: str) -> Dict[str, Dict]:
 def _build_feature_rows(lat: float, lon: float, ensemble: List[DailyForecast], sources: List[Dict]) -> pd.DataFrame:
 	src_om = _find_source_daily(sources, "openmeteo")
 	src_wa = _find_source_daily(sources, "weatherapi")
+	src_metno = _find_source_daily(sources, "metno")
+	src_7timer = _find_source_daily(sources, "7timer")
 
 	rows: List[Dict] = []
 	for d in ensemble:
@@ -70,7 +72,7 @@ def _build_feature_rows(lat: float, lon: float, ensemble: List[DailyForecast], s
 			"fc_ens_prec": float(d.precipitation_sum),
 		}
 		# Fill per-source features, fallback to ensemble if missing
-		for name, src in [("openmeteo", src_om), ("weatherapi", src_wa)]:
+		for name, src in [("openmeteo", src_om), ("weatherapi", src_wa), ("metno", src_metno), ("7timer", src_7timer)]:
 			x = src.get(date)
 			row[f"fc_{name}_tmin"] = float(x["temp_min"]) if x else row["fc_ens_tmin"]
 			row[f"fc_{name}_tmax"] = float(x["temp_max"]) if x else row["fc_ens_tmax"]
